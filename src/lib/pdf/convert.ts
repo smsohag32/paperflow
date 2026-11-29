@@ -176,6 +176,91 @@ function hasNonWinAnsi(text: string) {
   return /[^\x09\x0a\x0d\x20-\x7e\xa0-\xff]/.test(text) // eslint-disable-line no-control-regex
 }
 
+let pdfMermaidSeq = 0
+
+function normalizeMermaidForPdf(src: string): string {
+  return src
+    .replace(/[─—–]{2,}\s*[▶►>]/g, '-->')
+    .replace(/──/g, '--')
+    .replace(/→/g, '-->')
+    .trim()
+}
+
+/**
+ * Render a Mermaid diagram into a pure-SVG (no foreignObject) Image element
+ * so it can be drawn onto a PDF Canvas 2D without tainting the canvas.
+ */
+async function renderMermaidToImage(code: string): Promise<{ img: HTMLImageElement; width: number; height: number } | null> {
+  if (typeof document === 'undefined') return null
+  try {
+    const mod = await import('mermaid')
+    const mermaid = mod.default
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'loose',
+      theme: 'default',
+      htmlLabels: false,
+      flowchart: { htmlLabels: false, useMaxWidth: false },
+      fontFamily: 'Inter, "Noto Sans Bengali", Arial, sans-serif',
+      themeVariables: {
+        background: '#ffffff',
+        primaryColor: '#f8fafc',
+        primaryTextColor: '#0f172a',
+        primaryBorderColor: '#64748b',
+        lineColor: '#475569',
+        secondaryColor: '#f1f5f9',
+        tertiaryColor: '#ffffff',
+        fontSize: '13px',
+      },
+    })
+
+    const id = `pf-pdf-mmd-${++pdfMermaidSeq}`
+    let svgText = ''
+    try {
+      const res = await mermaid.render(id, code.trim())
+      svgText = res.svg
+    } catch {
+      const res = await mermaid.render(`${id}-n`, normalizeMermaidForPdf(code))
+      svgText = res.svg
+    }
+
+    // Parse viewBox / width / height so the SVG scales crisply
+    const vbMatch = svgText.match(/viewBox=["']([^"']+)["']/i)
+    let w = 800
+    let h = 240
+    if (vbMatch) {
+      const nums = vbMatch[1].trim().split(/[\s,]+/).map(Number)
+      if (nums.length === 4 && nums[2] > 0 && nums[3] > 0) {
+        w = nums[2]
+        h = nums[3]
+      }
+    }
+    // Ensure explicit pixel width/height and xmlns on root <svg>
+    if (!/xmlns=/.test(svgText)) {
+      svgText = svgText.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
+    }
+    const renderW = Math.ceil(w * 2)
+    const renderH = Math.ceil(h * 2)
+    svgText = svgText.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+      const cleaned = attrs
+        .replace(/\swidth=["'][^"']*["']/gi, '')
+        .replace(/\sheight=["'][^"']*["']/gi, '')
+      return `<svg${cleaned} width="${renderW}" height="${renderH}">`
+    })
+
+    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('SVG image load failed'))
+      el.src = dataUrl
+    })
+    return { img, width: w, height: h }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Browser-native Canvas 2D renderer for Unicode (Bangla, Arabic, Hindi, CJK, Emoji)
  * Markdown & plain text documents. Uses the OS text shaper (HarfBuzz/DirectWrite)
@@ -307,10 +392,46 @@ async function renderUnicodeDocToPdf(
 
   const rawLines = content.replace(/\r\n/g, '\n').split('\n')
   let inCode = false
+  let codeLang = ''
   let codeLines: string[] = []
 
   const flushCode = async () => {
     if (!codeLines.length) return
+
+    // Render ```mermaid blocks as crisp visual SVG diagrams instead of raw code!
+    if (codeLang === 'mermaid') {
+      const rendered = await renderMermaidToImage(codeLines.join('\n'))
+      if (rendered) {
+        const pad = 12 * scale
+        const availW = maxW - pad * 2
+        const maxDiagramH = (pageH - margin * 2) * 0.62
+        const aspect = rendered.width / Math.max(1, rendered.height)
+        let drawW = Math.min(availW, rendered.width * scale)
+        let drawH = drawW / aspect
+        if (drawH > maxDiagramH) {
+          drawH = maxDiagramH
+          drawW = drawH * aspect
+        }
+        const boxH = drawH + pad * 2
+        await ensureSpace(boxH + 10 * scale)
+
+        // Subtle card background & border matching Markdown preview
+        ctx.fillStyle = '#f8fafc'
+        ctx.fillRect(margin, y, maxW, boxH)
+        ctx.strokeStyle = '#dce1ec'
+        ctx.lineWidth = scale * 0.75
+        ctx.strokeRect(margin, y, maxW, boxH)
+
+        const drawX = margin + (maxW - drawW) / 2
+        ctx.drawImage(rendered.img, drawX, y + pad, drawW, drawH)
+        y += boxH + 10 * scale
+        pageDirty = true
+        codeLines = []
+        codeLang = ''
+        return
+      }
+    }
+
     const fontSize = 9.5 * scale
     const lh = 14 * scale
     const font = `400 ${fontSize}px ${MONO_FONT_STACK}`
@@ -359,6 +480,7 @@ async function renderUnicodeDocToPdf(
       idx += slice.length
     }
     codeLines = []
+    codeLang = ''
   }
 
   for (let i = 0; i < rawLines.length; i++) {
@@ -371,6 +493,7 @@ async function renderUnicodeDocToPdf(
         inCode = false
       } else {
         inCode = true
+        codeLang = trimmed.slice(3).trim().toLowerCase()
       }
       continue
     }
@@ -687,7 +810,8 @@ export async function markdownToPdf(
   // Use browser-native Canvas 2D text shaper whenever Unicode (Bangla, Arabic, Hindi, CJK, emoji)
   // or Markdown tables are present so every glyph renders accurately with zero "????" boxes.
   const hasTables = /^\|.+\|$/m.test(markdown)
-  if (typeof document !== 'undefined' && (hasNonWinAnsi(markdown + (opts.title ?? '')) || hasTables)) {
+  const hasMermaid = /^```mermaid\b/im.test(markdown)
+  if (typeof document !== 'undefined' && (hasNonWinAnsi(markdown + (opts.title ?? '')) || hasTables || hasMermaid)) {
     const { bytes } = await renderUnicodeDocToPdf(markdown, {
       isMarkdown: true,
       title: opts.title,
@@ -1003,7 +1127,8 @@ export async function ensurePdfFile(file: File): Promise<{ file: File; converted
   } else if (lower.endsWith('.md') || lower.endsWith('.markdown') || file.type === 'text/markdown') {
     const md = await file.text()
     const hasTables = /^\|.+\|$/m.test(md)
-    if (typeof document !== 'undefined' && (hasNonWinAnsi(md + file.name) || hasTables)) {
+    const hasMermaid = /^```mermaid\b/im.test(md)
+    if (typeof document !== 'undefined' && (hasNonWinAnsi(md + file.name) || hasTables || hasMermaid)) {
       const res = await renderUnicodeDocToPdf(md, { isMarkdown: true, title: baseName(file.name) })
       bytes = res.bytes
       textPages = res.textPages
