@@ -15,6 +15,7 @@ const OcrRoute = React.lazy(() => import('@/routes/OcrRoute'))
 const ConvertRoute = React.lazy(() => import('@/routes/ConvertRoute'))
 const EnhanceRoute = React.lazy(() => import('@/routes/EnhanceRoute'))
 const AiRoute = React.lazy(() => import('@/routes/AiRoute'))
+const TranslateRoute = React.lazy(() => import('@/routes/TranslateRoute'))
 const ProtectRoute = React.lazy(() => import('@/routes/ProtectRoute'))
 const ExtractRoute = React.lazy(() => import('@/routes/ExtractRoute'))
 const MarkdownRoute = React.lazy(() => import('@/routes/MarkdownRoute'))
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
       { path: 'convert', element: wrap(ConvertRoute) },
       { path: 'enhance', element: wrap(EnhanceRoute) },
       { path: 'ai', element: wrap(AiRoute) },
+      { path: 'translate', element: wrap(TranslateRoute) },
       { path: 'protect', element: wrap(ProtectRoute) },
       { path: 'extract', element: wrap(ExtractRoute) },
       { path: 'markdown', element: wrap(MarkdownRoute) },

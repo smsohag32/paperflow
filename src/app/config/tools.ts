@@ -15,6 +15,7 @@ import {
   GitCompareArrows,
   FileBadge2,
   Images,
+  Languages,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -154,6 +155,18 @@ export const TOOLS: ToolDef[] = [
     category: 'scan',
     keywords: ['deskew', 'denoise', 'contrast', 'receipt', 'document', 'cleanup', 'shadow'],
     quick: true,
+  },
+  {
+    id: 'translate',
+    name: 'PDF Translator Studio',
+    shortName: 'Translate PDF',
+    description: 'Translate entire PDFs (EN ↔ বাংলা & 8+ languages) locally with layout preservation or bilingual output.',
+    route: '/translate',
+    icon: Languages,
+    category: 'ai',
+    keywords: ['translate', 'translator', 'bangla', 'bengali', 'english', 'hindi', 'arabic', 'language', 'bilingual', 'pdf'],
+    quick: true,
+    ai: true,
   },
   {
     id: 'ai',

@@ -1,0 +1,1100 @@
+import { loadPdfLib, savePdf } from './pdflib'
+import { closePdf, openPdf } from './pdfjs'
+import { throwIfAborted } from '@/lib/performance/task-queue'
+import { runOcrOnPdf } from '@/lib/ocr/ocr'
+import { bijoyToUnicode, isBijoyFont, looksLikeBijoyText } from './bijoy'
+import {
+  PDF_TRANSLATE_LANGUAGES,
+  PdfTranslationSession,
+  analyzeTextScripts,
+  shouldSkipTranslation,
+  type TranslationEngineKind,
+} from './translate-engine'
+
+export type TranslateOutputMode = 'preserve' | 'clean' | 'bilingual'
+
+export interface PageTextBlock {
+  /** Top-left coordinates in PDF points (scale = 1) */
+  x: number
+  y: number
+  width: number
+  height: number
+  fontSize: number
+  isBold: boolean
+  isItalic: boolean
+  text: string
+  translatedText?: string
+  lineCount: number
+  fromOcr?: boolean
+}
+
+export interface AnalyzedPdfInfo {
+  pageCount: number
+  scannedPages: number[]
+  bijoyDetected: boolean
+  isMixedLanguage: boolean
+  detectedScripts: string[]
+  sampleText: string
+  detectedLanguage: string
+}
+
+export interface TranslatePdfOptions {
+  srcLang: string
+  tgtLang: string
+  engine: TranslationEngineKind
+  mode: TranslateOutputMode
+  pages?: number[]
+  dpi?: number
+  autoOcr?: boolean
+  libreUrl?: string
+  libreApiKey?: string
+  password?: string
+  signal?: AbortSignal
+  onProgress?: (ev: TranslateProgressEvent) => void
+}
+
+export interface TranslateProgressEvent {
+  stage: 'preparing' | 'analyzing' | 'ocr' | 'translating' | 'rendering' | 'saving'
+  message: string
+  progress: number
+  currentPage?: number
+  totalPages?: number
+  cacheHits?: number
+  translatedBlocks?: number
+}
+
+export interface TranslatePdfResult {
+  bytes: Uint8Array
+  pageCount: number
+  translatedBlocks: number
+  skippedAlreadyTarget: number
+  cacheHits: number
+  ocrPages: number
+  bijoyConvertedBlocks: number
+  elapsedMs: number
+}
+
+/* ────────────── Font & Language Helpers ────────────── */
+
+function getTargetFontFamily(tgtLang: string): string {
+  if (tgtLang === 'bn') return '"Noto Sans Bengali", "Hind Siliguri", "SolaimanLipi", "Inter", system-ui, sans-serif'
+  if (tgtLang === 'hi') return '"Noto Sans Devanagari", "Inter", system-ui, sans-serif'
+  if (tgtLang === 'ar') return '"Noto Sans Arabic", "Inter", system-ui, sans-serif'
+  return '"Inter", "Noto Sans Bengali", system-ui, -apple-system, sans-serif'
+}
+
+function isRtlLang(code: string): boolean {
+  return Boolean(PDF_TRANSLATE_LANGUAGES.find((l) => l.code === code)?.rtl)
+}
+
+function getOcrLangCodes(srcLang: string, tgtLang: string): string[] {
+  if (srcLang === 'auto') {
+    const tgtOcr = PDF_TRANSLATE_LANGUAGES.find((l) => l.code === tgtLang)?.ocrCode ?? 'ben'
+    return tgtOcr === 'eng' ? ['eng', 'ben'] : ['eng', tgtOcr]
+  }
+  return [PDF_TRANSLATE_LANGUAGES.find((l) => l.code === srcLang)?.ocrCode ?? 'eng']
+}
+
+function detectLanguageHeuristic(text: string): string {
+  if (!text) return 'en'
+  const bnCount = (text.match(/[\u0980-\u09FF]/g) ?? []).length
+  if (bnCount > 15) return 'bn'
+  const hiCount = (text.match(/[\u0900-\u097F]/g) ?? []).length
+  if (hiCount > 15) return 'hi'
+  const arCount = (text.match(/[\u0600-\u06FF]/g) ?? []).length
+  if (arCount > 15) return 'ar'
+  const zhCount = (text.match(/[\u4E00-\u9FFF]/g) ?? []).length
+  if (zhCount > 10) return 'zh'
+  const jaCount = (text.match(/[\u3040-\u30FF]/g) ?? []).length
+  if (jaCount > 10) return 'ja'
+  if (looksLikeBijoyText(text)) return 'bn'
+  return 'en'
+}
+
+/** Ensure web fonts (especially Noto Sans Bengali) are loaded before drawing to canvas. */
+async function ensureCanvasFontsLoaded(tgtLang: string) {
+  if (typeof document === 'undefined' || !('fonts' in document)) return
+  try {
+    await document.fonts.ready
+    if (tgtLang === 'bn') {
+      await Promise.allSettled([
+        document.fonts.load('400 16px "Noto Sans Bengali"'),
+        document.fonts.load('600 16px "Noto Sans Bengali"'),
+        document.fonts.load('700 16px "Noto Sans Bengali"'),
+      ])
+    }
+  } catch {
+    /* ignore font loading failures */
+  }
+}
+
+/* ────────────── Quick PDF Analysis (fast, first few pages) ────────────── */
+
+export async function analyzePdfForTranslation(
+  file: Blob | Uint8Array,
+  opts: { password?: string } = {},
+): Promise<AnalyzedPdfInfo> {
+  const pdf = await openPdf(file, { password: opts.password })
+  try {
+    const pageCount = pdf.numPages
+    const scannedPages: number[] = []
+    let bijoyDetected = false
+    let sampleText = ''
+
+    // Scan up to first 12 pages quickly to detect scans, Bijoy fonts & language
+    const probeLimit = Math.min(pageCount, 12)
+    for (let i = 0; i < probeLimit; i++) {
+      const page = await pdf.getPage(i + 1)
+      const content = await page.getTextContent()
+      let words = 0
+      let pageStr = ''
+      for (const it of content.items) {
+        if (!('str' in it) || !it.str.trim()) continue
+        if ('fontName' in it && isBijoyFont(String(it.fontName || ''))) {
+          bijoyDetected = true
+        }
+        pageStr += it.str + ' '
+        words += it.str.trim().split(/\s+/).length
+      }
+      if (words < 8) scannedPages.push(i + 1)
+      if (sampleText.length < 500) sampleText += pageStr.slice(0, 500 - sampleText.length)
+      if (!bijoyDetected && looksLikeBijoyText(pageStr)) bijoyDetected = true
+    }
+
+    const scriptInfo = analyzeTextScripts(sampleText)
+    const isMixedLanguage = scriptInfo.isMixed || (bijoyDetected && scriptInfo.scripts.includes('en'))
+    const detectedLanguage = isMixedLanguage
+      ? 'auto'
+      : bijoyDetected
+        ? 'bn'
+        : detectLanguageHeuristic(sampleText)
+    return {
+      pageCount,
+      scannedPages,
+      bijoyDetected,
+      isMixedLanguage,
+      detectedScripts: bijoyDetected && !scriptInfo.scripts.includes('bn') ? ['bn', ...scriptInfo.scripts] : scriptInfo.scripts,
+      sampleText: sampleText.trim(),
+      detectedLanguage,
+    }
+  } finally {
+    await closePdf(pdf)
+  }
+}
+
+/* ────────────── Layout-Aware Paragraph Block Extractor ────────────── */
+
+interface RawSpan {
+  str: string
+  x: number
+  y: number // top-left Y in PDF points
+  baselineY: number
+  width: number
+  height: number
+  fontSize: number
+  isBold: boolean
+  isItalic: boolean
+  isBijoy: boolean
+}
+
+interface GroupedLine {
+  x: number
+  y: number
+  right: number
+  bottom: number
+  baselineY: number
+  fontSize: number
+  isBold: boolean
+  isItalic: boolean
+  text: string
+  bijoyConverted: boolean
+}
+
+function buildBlocksFromSpans(spans: RawSpan[], pageWidth: number): { blocks: PageTextBlock[]; bijoyCount: number } {
+  if (!spans.length) return { blocks: [], bijoyCount: 0 }
+
+  // 1. Sort top-to-bottom, then left-to-right
+  spans.sort((a, b) => (Math.abs(a.baselineY - b.baselineY) > 3 ? a.baselineY - b.baselineY : a.x - b.x))
+
+  // 2. Group spans into lines (respecting multi-column gaps!)
+  const lines: GroupedLine[] = []
+  let curSpans: RawSpan[] = []
+
+  const flushLine = () => {
+    if (!curSpans.length) return
+    curSpans.sort((a, b) => a.x - b.x)
+
+    // Split a visual row into separate column segments when a large horizontal gap appears
+    const segments: RawSpan[][] = [[curSpans[0]]]
+    for (let i = 1; i < curSpans.length; i++) {
+      const prev = curSpans[i - 1]
+      const cur = curSpans[i]
+      const gap = cur.x - (prev.x + prev.width)
+      const colGapThreshold = Math.max(28, prev.fontSize * 2.6)
+      if (gap > colGapThreshold) {
+        segments.push([cur])
+      } else {
+        segments[segments.length - 1].push(cur)
+      }
+    }
+
+    for (const seg of segments) {
+      let text = ''
+      let hasBijoy = false
+      let boldChars = 0
+      let italicChars = 0
+      let totalChars = 0
+      let sizeWeighted = 0
+
+      for (let i = 0; i < seg.length; i++) {
+        const s = seg[i]
+        if (s.isBijoy) hasBijoy = true
+        const len = s.str.length
+        totalChars += len
+        sizeWeighted += s.fontSize * len
+        if (s.isBold) boldChars += len
+        if (s.isItalic) italicChars += len
+
+        if (i > 0) {
+          const prev = seg[i - 1]
+          const gap = s.x - (prev.x + prev.width)
+          if (gap > Math.max(1.2, prev.fontSize * 0.14) && !text.endsWith(' ') && !s.str.startsWith(' ')) {
+            text += ' '
+          }
+        }
+        text += s.str
+      }
+
+      text = text.replace(/\s+/g, ' ').trim()
+      if (!text) continue
+
+      let bijoyConverted = false
+      if (hasBijoy || looksLikeBijoyText(text)) {
+        text = bijoyToUnicode(text)
+        bijoyConverted = true
+      }
+
+      const x = Math.min(...seg.map((s) => s.x))
+      const y = Math.min(...seg.map((s) => s.y))
+      const right = Math.max(...seg.map((s) => s.x + s.width))
+      const bottom = Math.max(...seg.map((s) => s.y + s.height))
+      const avgFontSize = totalChars > 0 ? sizeWeighted / totalChars : seg[0].fontSize
+
+      lines.push({
+        x,
+        y,
+        right,
+        bottom,
+        baselineY: seg[0].baselineY,
+        fontSize: avgFontSize,
+        isBold: boldChars > totalChars * 0.5,
+        isItalic: italicChars > totalChars * 0.5,
+        text,
+        bijoyConverted,
+      })
+    }
+    curSpans = []
+  }
+
+  for (const sp of spans) {
+    if (!curSpans.length) {
+      curSpans.push(sp)
+    } else {
+      const ref = curSpans[0]
+      const yTol = Math.max(3.5, ref.fontSize * 0.45)
+      if (Math.abs(sp.baselineY - ref.baselineY) <= yTol) {
+        curSpans.push(sp)
+      } else {
+        flushLine()
+        curSpans.push(sp)
+      }
+    }
+  }
+  flushLine()
+
+  // 3. Merge vertically adjacent lines into Paragraph Blocks
+  // Sort by column/position: top-to-bottom
+  lines.sort((a, b) => (Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x))
+
+  const blocks: PageTextBlock[] = []
+  let bijoyCount = 0
+
+  for (const line of lines) {
+    if (line.bijoyConverted) bijoyCount++
+
+    // Try to merge into an existing open block directly above this line
+    let merged = false
+    for (let i = blocks.length - 1; i >= Math.max(0, blocks.length - 6); i--) {
+      const b = blocks[i]
+      const vGap = line.y - (b.y + b.height)
+      const maxGap = Math.max(5, b.fontSize * 0.85)
+      const sameStyle = Math.abs(b.fontSize - line.fontSize) <= 1.8 && b.isBold === line.isBold
+      const bRight = b.x + b.width
+      const overlap = Math.min(bRight, line.right) - Math.max(b.x, line.x)
+      const leftClose = Math.abs(b.x - line.x) <= Math.max(36, b.fontSize * 3)
+      const startsBullet = /^([•●▪▸\-–—*]|\d+[.)]|[a-zA-Z][.)])\s/.test(line.text)
+
+      if (vGap >= -4 && vGap <= maxGap && sameStyle && overlap > 0 && leftClose && !startsBullet) {
+        // Merge hyphenated words cleanly
+        if (b.text.endsWith('-') && /^[a-z]/.test(line.text)) {
+          b.text = b.text.slice(0, -1) + line.text
+        } else {
+          b.text = `${b.text} ${line.text}`
+        }
+        const newX = Math.min(b.x, line.x)
+        const newRight = Math.max(bRight, line.right)
+        b.x = newX
+        b.width = Math.min(pageWidth - newX, newRight - newX)
+        b.height = Math.max(b.height, line.bottom - b.y)
+        b.lineCount += 1
+        merged = true
+        break
+      }
+    }
+
+    if (!merged) {
+      blocks.push({
+        x: Math.max(0, line.x),
+        y: Math.max(0, line.y),
+        width: Math.max(12, Math.min(pageWidth - line.x, line.right - line.x)),
+        height: Math.max(line.fontSize * 1.15, line.bottom - line.y),
+        fontSize: line.fontSize,
+        isBold: line.isBold,
+        isItalic: line.isItalic,
+        text: line.text,
+        lineCount: 1,
+      })
+    }
+  }
+
+  return { blocks, bijoyCount }
+}
+
+async function extractPageBlocks(
+  pdf: Awaited<ReturnType<typeof openPdf>>,
+  pageIndex: number,
+): Promise<{ blocks: PageTextBlock[]; width: number; height: number; wordCount: number; bijoyCount: number }> {
+  const page = await pdf.getPage(pageIndex + 1)
+  const vp = page.getViewport({ scale: 1 })
+  const content = await page.getTextContent()
+  const styles = (content.styles ?? {}) as Record<string, { fontFamily?: string }>
+
+  const spans: RawSpan[] = []
+  let wordCount = 0
+
+  for (const it of content.items) {
+    if (!('str' in it) || !it.str.trim()) continue
+    const tx = it.transform
+    const fontSize = Math.max(6, Math.min(96, Math.hypot(tx[0], tx[1]) || Math.hypot(tx[2], tx[3]) || it.height || 11))
+    const x = tx[4]
+    const baselineY = vp.height - tx[5]
+    const topY = baselineY - fontSize * 0.88
+    const width = it.width > 0 ? it.width : it.str.length * fontSize * 0.52
+    const height = Math.max(fontSize * 1.18, it.height || fontSize * 1.18)
+
+    const rawFontName = 'fontName' in it ? String(it.fontName || '') : ''
+    const fontFamily = styles[rawFontName]?.fontFamily || ''
+    const combinedFont = `${rawFontName} ${fontFamily}`
+
+    const isBold = /bold|black|heavy|demi|semi|medium/i.test(combinedFont)
+    const isItalic = /italic|oblique/i.test(combinedFont)
+    const isBijoy = isBijoyFont(combinedFont)
+
+    wordCount += it.str.trim().split(/\s+/).length
+    spans.push({
+      str: it.str,
+      x,
+      y: topY,
+      baselineY,
+      width,
+      height,
+      fontSize,
+      isBold,
+      isItalic,
+      isBijoy,
+    })
+  }
+
+  const { blocks, bijoyCount } = buildBlocksFromSpans(spans, vp.width)
+  return { blocks, width: vp.width, height: vp.height, wordCount, bijoyCount }
+}
+
+/** Build PageTextBlocks from Tesseract OCR output for scanned pages. */
+async function extractOcrPageBlocks(
+  file: Blob,
+  pageIndex: number,
+  pageWidth: number,
+  pageHeight: number,
+  srcLang: string,
+  tgtLang: string,
+  password?: string,
+  signal?: AbortSignal,
+): Promise<PageTextBlock[]> {
+  const ocrResults = await runOcrOnPdf(file, {
+    languages: getOcrLangCodes(srcLang, tgtLang),
+    pages: [pageIndex],
+    dpi: 180,
+    password,
+    signal,
+  })
+  const pageRes = ocrResults[0]
+  if (!pageRes || !pageRes.words.length) return []
+
+  const spans: RawSpan[] = pageRes.words.map((w) => {
+    const px = w.x * pageWidth
+    const py = w.y * pageHeight
+    const pw = Math.max(4, w.w * pageWidth)
+    const ph = Math.max(8, w.h * pageHeight)
+    const fontSize = Math.max(8, Math.min(48, ph * 0.82))
+    return {
+      str: w.text,
+      x: px,
+      y: py,
+      baselineY: py + ph * 0.85,
+      width: pw,
+      height: ph,
+      fontSize,
+      isBold: false,
+      isItalic: false,
+      isBijoy: false,
+    }
+  })
+
+  const { blocks } = buildBlocksFromSpans(spans, pageWidth)
+  return blocks.map((b) => ({ ...b, fromOcr: true }))
+}
+
+/* ────────────── Smart Background & Contrast Color Sampling ────────────── */
+
+function sampleBoxColors(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  canvasW: number,
+  canvasH: number,
+): { bgCss: string; textCss: string } {
+  // Sample pixels along the perimeter slightly outside the text box to find the true background color
+  const pad = 3
+  const x0 = Math.max(0, Math.floor(x - pad))
+  const y0 = Math.max(0, Math.floor(y - pad))
+  const x1 = Math.min(canvasW - 1, Math.ceil(x + w + pad))
+  const y1 = Math.min(canvasH - 1, Math.ceil(y + h + pad))
+
+  const samples: [number, number, number][] = []
+  const samplePoint = (px: number, py: number) => {
+    try {
+      const d = ctx.getImageData(px, py, 1, 1).data
+      samples.push([d[0], d[1], d[2]])
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Sample 8 perimeter points
+  const midX = Math.floor((x0 + x1) / 2)
+  const midY = Math.floor((y0 + y1) / 2)
+  samplePoint(x0, y0)
+  samplePoint(midX, y0)
+  samplePoint(x1, y0)
+  samplePoint(x0, midY)
+  samplePoint(x1, midY)
+  samplePoint(x0, y1)
+  samplePoint(midX, y1)
+  samplePoint(x1, y1)
+
+  if (!samples.length) return { bgCss: '#ffffff', textCss: '#111827' }
+
+  // Median RGB resists stray borders or neighboring text pixels
+  const rs = samples.map((s) => s[0]).sort((a, b) => a - b)
+  const gs = samples.map((s) => s[1]).sort((a, b) => a - b)
+  const bs = samples.map((s) => s[2]).sort((a, b) => a - b)
+  const mid = Math.floor(samples.length / 2)
+  const r = rs[mid]
+  const g = gs[mid]
+  const b = bs[mid]
+
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  const textCss = luminance < 0.48 ? '#f8fafc' : '#111827'
+  return { bgCss: `rgb(${r}, ${g}, ${b})`, textCss }
+}
+
+/* ────────────── Word-Wrap & Auto-Fit Text Renderer (Crisp Bangla/Unicode) ────────────── */
+
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+
+  const lines: string[] = []
+  let current = words[0]
+
+  for (let i = 1; i < words.length; i++) {
+    const candidate = `${current} ${words[i]}`
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate
+    } else {
+      lines.push(current)
+      current = words[i]
+    }
+  }
+  lines.push(current)
+  return lines
+}
+
+function drawAutoFittedBlock(
+  ctx: CanvasRenderingContext2D,
+  block: PageTextBlock,
+  scale: number,
+  tgtLang: string,
+  canvasW: number,
+  canvasH: number,
+) {
+  const text = (block.translatedText ?? block.text).trim()
+  if (!text) return
+
+  const pad = Math.max(1.5, 1.5 * scale)
+  const bx = Math.max(0, block.x * scale - pad)
+  const by = Math.max(0, block.y * scale - pad)
+  const bw = Math.min(canvasW - bx, block.width * scale + pad * 2)
+  const bh = Math.min(canvasH - by, block.height * scale + pad * 2)
+
+  // 1. Sample background & contrasting text colors
+  const { bgCss, textCss } = sampleBoxColors(ctx, bx, by, bw, bh, canvasW, canvasH)
+
+  // 2. Mask original text cleanly with matched background color
+  ctx.save()
+  ctx.fillStyle = bgCss
+  ctx.fillRect(bx, by, bw, bh)
+
+  // 3. Auto-fit translated text inside the bounding box (allows modest width breathing room for single-line headings)
+  const fontFamily = getTargetFontFamily(tgtLang)
+  const weight = block.isBold ? '700' : '400'
+  const italic = block.isItalic ? 'italic ' : ''
+  const rtl = isRtlLang(tgtLang)
+
+  const availW = Math.max(24, block.lineCount === 1 ? Math.min(canvasW - bx - 8, bw * 1.15) : bw)
+  const maxBoxH = Math.max(bh * 1.12, block.fontSize * scale * 1.45)
+
+  let fontPx = Math.max(7 * scale, block.fontSize * scale * (tgtLang === 'bn' ? 0.94 : 0.96))
+  const minFontPx = Math.max(5.5 * scale, fontPx * 0.58)
+
+  let lines: string[] = []
+  let lineHeight = fontPx * 1.28
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    ctx.font = `${italic}${weight} ${fontPx.toFixed(1)}px ${fontFamily}`
+    lineHeight = fontPx * (tgtLang === 'bn' ? 1.32 : 1.24)
+    lines = wrapCanvasText(ctx, text, availW)
+    const totalH = lines.length * lineHeight
+    if (totalH <= maxBoxH || fontPx <= minFontPx) break
+    fontPx = Math.max(minFontPx, fontPx * 0.9)
+  }
+
+  // Re-mask slightly taller area ONLY if single-line expanded slightly, keeping clean look
+  const renderedH = lines.length * lineHeight
+  if (renderedH > bh && renderedH <= bh * 1.22) {
+    ctx.fillStyle = bgCss
+    ctx.fillRect(bx, by, Math.min(canvasW - bx, availW + pad), renderedH + pad)
+  }
+
+  // 4. Draw crisp shaped text
+  ctx.fillStyle = textCss
+  ctx.textBaseline = 'top'
+  ctx.direction = rtl ? 'rtl' : 'ltr'
+  ctx.textAlign = rtl ? 'right' : 'left'
+  const drawX = rtl ? bx + availW : bx + pad * 0.5
+  let drawY = by + pad * 0.4
+
+  for (const line of lines) {
+    if (drawY + fontPx * 0.5 > canvasH) break
+    ctx.fillText(line, drawX, drawY)
+    drawY += lineHeight
+  }
+
+  ctx.restore()
+}
+
+/* ────────────── Preserve-Layout Page Compositor ────────────── */
+
+async function renderTranslatedPreserveCanvas(
+  pdf: Awaited<ReturnType<typeof openPdf>>,
+  pageIndex: number,
+  blocks: PageTextBlock[],
+  dpi: number,
+  tgtLang: string,
+): Promise<{ canvas: HTMLCanvasElement; origWidth: number; origHeight: number }> {
+  const page = await pdf.getPage(pageIndex + 1)
+  const baseVp = page.getViewport({ scale: 1 })
+  const scale = dpi / 72
+  const vp = page.getViewport({ scale })
+
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.floor(vp.width))
+  canvas.height = Math.max(1, Math.floor(vp.height))
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise
+
+  for (const block of blocks) {
+    if (shouldSkipTranslation(block.text)) continue
+    if (!block.translatedText || block.translatedText.trim() === block.text.trim()) continue
+    drawAutoFittedBlock(ctx, block, scale, tgtLang, canvas.width, canvas.height)
+  }
+
+  return { canvas, origWidth: baseVp.width, origHeight: baseVp.height }
+}
+
+/* ────────────── Clean Reading / Bilingual Reflow Page Renderer ────────────── */
+
+async function renderReflowPagesToPdf(
+  doc: Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfLib>>['PDFDocument']['create']>>,
+  pageEntries: { pageNumber: number; blocks: PageTextBlock[] }[],
+  opts: { mode: 'clean' | 'bilingual'; srcLang: string; tgtLang: string; dpi: number },
+) {
+  // Standard A4 in points: 595.28 x 841.89
+  const pw = 595.28
+  const ph = 841.89
+  const scale = opts.dpi / 72
+  const cw = Math.floor(pw * scale)
+  const ch = Math.floor(ph * scale)
+  const margin = 44 * scale
+  const contentW = cw - margin * 2
+  const maxY = ch - margin - 18 * scale
+
+  const srcFont = getTargetFontFamily(opts.srcLang)
+  const tgtFont = getTargetFontFamily(opts.tgtLang)
+  const tgtRtl = isRtlLang(opts.tgtLang)
+
+  let canvas = document.createElement('canvas')
+  canvas.width = cw
+  canvas.height = ch
+  let ctx = canvas.getContext('2d')!
+  let cursorY = margin
+  let outPageNum = 1
+
+  const initPage = () => {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, cw, ch)
+    cursorY = margin
+  }
+
+  const flushPage = async () => {
+    // Footer page number
+    ctx.save()
+    ctx.font = `400 ${(9 * scale).toFixed(1)}px "Inter", sans-serif`
+    ctx.fillStyle = '#9ca3af'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    ctx.fillText(`Page ${outPageNum}`, cw / 2, ch - 18 * scale)
+    ctx.restore()
+
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Page encode failed'))), 'image/jpeg', 0.9),
+    )
+    const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()))
+    const pdfPage = doc.addPage([pw, ph])
+    pdfPage.drawImage(img, { x: 0, y: 0, width: pw, height: ph })
+    outPageNum++
+    initPage()
+  }
+
+  initPage()
+
+  for (const entry of pageEntries) {
+    // Subtle source page divider header
+    if (cursorY + 26 * scale > maxY) await flushPage()
+    ctx.save()
+    ctx.font = `600 ${(8.5 * scale).toFixed(1)}px "Inter", sans-serif`
+    ctx.fillStyle = '#6366f1'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillText(`SOURCE PAGE ${entry.pageNumber}`, margin, cursorY)
+    ctx.fillStyle = '#e5e7eb'
+    ctx.fillRect(margin, cursorY + 13 * scale, contentW, Math.max(1, scale * 0.7))
+    ctx.restore()
+    cursorY += 22 * scale
+
+    for (const block of entry.blocks) {
+      const orig = block.text.trim()
+      const trans = (block.translatedText ?? block.text).trim()
+      if (!orig && !trans) continue
+
+      const isHeading = block.fontSize >= 14 || (block.isBold && orig.length < 110)
+      const bodyPt = isHeading ? Math.min(16, Math.max(12.5, block.fontSize * 0.92)) : 10.5
+      const fontPx = bodyPt * scale
+      const lineH = fontPx * (opts.tgtLang === 'bn' ? 1.48 : 1.38)
+
+      if (opts.mode === 'clean') {
+        ctx.font = `${isHeading ? '700' : '400'} ${fontPx.toFixed(1)}px ${tgtFont}`
+        const lines = wrapCanvasText(ctx, trans, contentW)
+        const neededH = lines.length * lineH + (isHeading ? 10 : 8) * scale
+        if (cursorY + neededH > maxY && cursorY > margin + 30 * scale) {
+          await flushPage()
+        }
+        ctx.save()
+        ctx.font = `${isHeading ? '700' : '400'} ${fontPx.toFixed(1)}px ${tgtFont}`
+        ctx.fillStyle = isHeading ? '#0f172a' : '#1f2937'
+        ctx.textBaseline = 'top'
+        ctx.direction = tgtRtl ? 'rtl' : 'ltr'
+        ctx.textAlign = tgtRtl ? 'right' : 'left'
+        const tx = tgtRtl ? margin + contentW : margin
+        for (const ln of lines) {
+          if (cursorY + lineH > maxY) {
+            ctx.restore()
+            await flushPage()
+            ctx.save()
+            ctx.font = `${isHeading ? '700' : '400'} ${fontPx.toFixed(1)}px ${tgtFont}`
+            ctx.fillStyle = isHeading ? '#0f172a' : '#1f2937'
+            ctx.textBaseline = 'top'
+            ctx.direction = tgtRtl ? 'rtl' : 'ltr'
+            ctx.textAlign = tgtRtl ? 'right' : 'left'
+          }
+          ctx.fillText(ln, tx, cursorY)
+          cursorY += lineH
+        }
+        ctx.restore()
+        cursorY += (isHeading ? 8 : 7) * scale
+      } else {
+        // Bilingual Side-by-Side (Left: Original, Right: Translated)
+        const colGap = 18 * scale
+        const colW = (contentW - colGap) / 2
+        const leftX = margin
+        const rightX = margin + colW + colGap
+
+        ctx.font = `${isHeading ? '700' : '400'} ${(fontPx * 0.92).toFixed(1)}px ${srcFont}`
+        const origLines = wrapCanvasText(ctx, orig, colW)
+        ctx.font = `${isHeading ? '700' : '400'} ${(fontPx * 0.94).toFixed(1)}px ${tgtFont}`
+        const transLines = wrapCanvasText(ctx, trans, colW)
+
+        const rowH = Math.max(origLines.length, transLines.length) * lineH + 10 * scale
+        if (cursorY + rowH > maxY && cursorY > margin + 30 * scale) {
+          await flushPage()
+        }
+
+        // Draw subtle vertical column separator
+        ctx.save()
+        ctx.fillStyle = '#f1f5f9'
+        ctx.fillRect(margin + colW + colGap / 2, cursorY, Math.max(1, scale * 0.7), rowH - 6 * scale)
+
+        // Left: Original
+        ctx.font = `${isHeading ? '700' : '400'} ${(fontPx * 0.92).toFixed(1)}px ${srcFont}`
+        ctx.fillStyle = '#475569'
+        ctx.textBaseline = 'top'
+        ctx.textAlign = 'left'
+        let ly = cursorY
+        for (const ln of origLines) {
+          ctx.fillText(ln, leftX, ly)
+          ly += lineH
+        }
+
+        // Right: Translated
+        ctx.font = `${isHeading ? '700' : '400'} ${(fontPx * 0.94).toFixed(1)}px ${tgtFont}`
+        ctx.fillStyle = '#0f172a'
+        ctx.direction = tgtRtl ? 'rtl' : 'ltr'
+        ctx.textAlign = tgtRtl ? 'right' : 'left'
+        let ry = cursorY
+        const rDrawX = tgtRtl ? rightX + colW : rightX
+        for (const ln of transLines) {
+          ctx.fillText(ln, rDrawX, ry)
+          ry += lineH
+        }
+        ctx.restore()
+        cursorY += rowH
+      }
+    }
+
+    cursorY += 10 * scale
+  }
+
+  if (cursorY > margin + 5 * scale) {
+    await flushPage()
+  }
+
+  // Free canvas RAM
+  canvas.width = 0
+  canvas.height = 0
+  canvas = null as unknown as HTMLCanvasElement
+  ctx = null as unknown as CanvasRenderingContext2D
+}
+
+/* ────────────── Instant Single-Page Live Preview ────────────── */
+
+export interface PagePreviewResult {
+  originalDataUrl: string
+  translatedDataUrl: string
+  blockCount: number
+  usedOcr: boolean
+  bijoyConverted: number
+}
+
+export async function previewTranslatedPage(
+  file: File,
+  pageNumber: number,
+  opts: Omit<TranslatePdfOptions, 'pages' | 'mode'>,
+): Promise<PagePreviewResult> {
+  await ensureCanvasFontsLoaded(opts.tgtLang)
+
+  const session = new PdfTranslationSession({
+    engine: opts.engine,
+    srcLang: opts.srcLang,
+    tgtLang: opts.tgtLang,
+    libreUrl: opts.libreUrl,
+    libreApiKey: opts.libreApiKey,
+  })
+
+  const pdf = await openPdf(file, { password: opts.password })
+  try {
+    const pIdx = Math.max(0, Math.min(pdf.numPages - 1, pageNumber - 1))
+    opts.onProgress?.({ stage: 'preparing', message: 'Preparing translation engine…', progress: 0.1 })
+    await session.prepare((p) => {
+      opts.onProgress?.({ stage: 'preparing', message: p.stage, progress: 0.1 + p.progress * 0.25 })
+    })
+
+    opts.onProgress?.({ stage: 'analyzing', message: `Analyzing page ${pIdx + 1}…`, progress: 0.4 })
+    let { blocks, width, height, wordCount, bijoyCount } = await extractPageBlocks(pdf, pIdx)
+    let usedOcr = false
+
+    if (wordCount < 8 && opts.autoOcr) {
+      opts.onProgress?.({ stage: 'ocr', message: `Running local OCR on scanned page ${pIdx + 1}…`, progress: 0.48 })
+      blocks = await extractOcrPageBlocks(file, pIdx, width, height, opts.srcLang, opts.tgtLang, opts.password, opts.signal)
+      usedOcr = blocks.length > 0
+    }
+
+    // Translate blocks on this single page
+    const translatable = blocks.filter((b) => !shouldSkipTranslation(b.text))
+    for (let i = 0; i < translatable.length; i++) {
+      throwIfAborted(opts.signal)
+      translatable[i].translatedText = await session.translateText(translatable[i].text, opts.signal)
+      opts.onProgress?.({
+        stage: 'translating',
+        message: `Translating block ${i + 1} of ${translatable.length}…`,
+        progress: 0.5 + ((i + 1) / Math.max(1, translatable.length)) * 0.35,
+      })
+    }
+
+    opts.onProgress?.({ stage: 'rendering', message: 'Rendering before/after preview…', progress: 0.9 })
+    const previewDpi = 135
+    const page = await pdf.getPage(pIdx + 1)
+    const vp = page.getViewport({ scale: previewDpi / 72 })
+
+    // Original preview
+    const origCanvas = document.createElement('canvas')
+    origCanvas.width = Math.max(1, Math.floor(vp.width))
+    origCanvas.height = Math.max(1, Math.floor(vp.height))
+    const oCtx = origCanvas.getContext('2d')!
+    oCtx.fillStyle = '#ffffff'
+    oCtx.fillRect(0, 0, origCanvas.width, origCanvas.height)
+    await page.render({ canvas: origCanvas, canvasContext: oCtx, viewport: vp }).promise
+    const originalDataUrl = origCanvas.toDataURL('image/jpeg', 0.88)
+    origCanvas.width = 0
+    origCanvas.height = 0
+
+    // Translated preview
+    const { canvas: transCanvas } = await renderTranslatedPreserveCanvas(pdf, pIdx, blocks, previewDpi, opts.tgtLang)
+    const translatedDataUrl = transCanvas.toDataURL('image/jpeg', 0.9)
+    transCanvas.width = 0
+    transCanvas.height = 0
+
+    opts.onProgress?.({ stage: 'saving', message: 'Preview ready!', progress: 1 })
+    return {
+      originalDataUrl,
+      translatedDataUrl,
+      blockCount: translatable.length,
+      usedOcr,
+      bijoyConverted: bijoyCount,
+    }
+  } finally {
+    session.dispose()
+    await closePdf(pdf)
+  }
+}
+
+/* ────────────── Full Document Streaming PDF Translator (5–100+ Pages) ────────────── */
+
+export async function translatePdfDocument(file: File, opts: TranslatePdfOptions): Promise<TranslatePdfResult> {
+  const startedAt = performance.now()
+  await ensureCanvasFontsLoaded(opts.tgtLang)
+
+  const session = new PdfTranslationSession({
+    engine: opts.engine,
+    srcLang: opts.srcLang,
+    tgtLang: opts.tgtLang,
+    libreUrl: opts.libreUrl,
+    libreApiKey: opts.libreApiKey,
+  })
+
+  const pdf = await openPdf(file, { password: opts.password })
+  const indices = opts.pages?.length ? opts.pages : Array.from({ length: pdf.numPages }, (_, i) => i)
+  const totalPages = indices.length
+  const dpi = opts.dpi ?? 150
+
+  let ocrPages = 0
+  let bijoyConvertedBlocks = 0
+
+  try {
+    opts.onProgress?.({
+      stage: 'preparing',
+      message: 'Initializing translation engine…',
+      progress: 0.02,
+      currentPage: 0,
+      totalPages,
+    })
+
+    await session.prepare((p) => {
+      opts.onProgress?.({
+        stage: 'preparing',
+        message: p.stage,
+        progress: 0.02 + p.progress * 0.08,
+        currentPage: 0,
+        totalPages,
+      })
+    })
+
+    const { PDFDocument } = await loadPdfLib()
+    const outDoc = await PDFDocument.create()
+    const reflowEntries: { pageNumber: number; blocks: PageTextBlock[] }[] = []
+
+    // Streaming page-by-page pipeline so 100-page PDFs never blow up browser RAM!
+    for (let i = 0; i < totalPages; i++) {
+      throwIfAborted(opts.signal)
+      const pIdx = indices[i]
+      const pageBaseProgress = 0.1 + (i / totalPages) * 0.85
+      const pageSpan = 0.85 / totalPages
+
+      opts.onProgress?.({
+        stage: 'analyzing',
+        message: `Page ${i + 1}/${totalPages}: Extracting layout & paragraphs…`,
+        progress: pageBaseProgress,
+        currentPage: i + 1,
+        totalPages,
+        cacheHits: session.cacheHits,
+        translatedBlocks: session.translatedCount,
+      })
+
+      let { blocks, width, height, wordCount, bijoyCount } = await extractPageBlocks(pdf, pIdx)
+      bijoyConvertedBlocks += bijoyCount
+
+      if (wordCount < 8 && opts.autoOcr) {
+        opts.onProgress?.({
+          stage: 'ocr',
+          message: `Page ${i + 1}/${totalPages}: Scanned page detected — running local OCR…`,
+          progress: pageBaseProgress + pageSpan * 0.15,
+          currentPage: i + 1,
+          totalPages,
+          cacheHits: session.cacheHits,
+          translatedBlocks: session.translatedCount,
+        })
+        blocks = await extractOcrPageBlocks(file, pIdx, width, height, opts.srcLang, opts.tgtLang, opts.password, opts.signal)
+        if (blocks.length > 0) ocrPages++
+      }
+
+      const translatable = blocks.filter((b) => !shouldSkipTranslation(b.text))
+      for (let bIdx = 0; bIdx < translatable.length; bIdx++) {
+        throwIfAborted(opts.signal)
+        translatable[bIdx].translatedText = await session.translateText(translatable[bIdx].text, opts.signal)
+        if (bIdx % 3 === 0 || bIdx === translatable.length - 1) {
+          opts.onProgress?.({
+            stage: 'translating',
+            message: `Page ${i + 1}/${totalPages}: Translating paragraph ${bIdx + 1}/${translatable.length}…`,
+            progress: pageBaseProgress + pageSpan * (0.2 + ((bIdx + 1) / Math.max(1, translatable.length)) * 0.6),
+            currentPage: i + 1,
+            totalPages,
+            cacheHits: session.cacheHits,
+            translatedBlocks: session.translatedCount,
+          })
+        }
+      }
+
+      if (opts.mode === 'preserve') {
+        opts.onProgress?.({
+          stage: 'rendering',
+          message: `Page ${i + 1}/${totalPages}: Rendering crisp translated page…`,
+          progress: pageBaseProgress + pageSpan * 0.88,
+          currentPage: i + 1,
+          totalPages,
+          cacheHits: session.cacheHits,
+          translatedBlocks: session.translatedCount,
+        })
+
+        const { canvas, origWidth, origHeight } = await renderTranslatedPreserveCanvas(
+          pdf,
+          pIdx,
+          blocks,
+          dpi,
+          opts.tgtLang,
+        )
+        const jpegBlob = await new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Failed to encode translated page'))), 'image/jpeg', 0.9),
+        )
+        // Immediately release canvas GPU/RAM memory!
+        canvas.width = 0
+        canvas.height = 0
+
+        const jpgImg = await outDoc.embedJpg(new Uint8Array(await jpegBlob.arrayBuffer()))
+        const outPage = outDoc.addPage([origWidth, origHeight])
+        outPage.drawImage(jpgImg, { x: 0, y: 0, width: origWidth, height: origHeight })
+      } else {
+        reflowEntries.push({ pageNumber: pIdx + 1, blocks })
+      }
+    }
+
+    if (opts.mode !== 'preserve') {
+      opts.onProgress?.({
+        stage: 'rendering',
+        message: `Building ${opts.mode === 'bilingual' ? 'Bilingual Side-by-Side' : 'Clean Reading'} PDF…`,
+        progress: 0.95,
+        currentPage: totalPages,
+        totalPages,
+        cacheHits: session.cacheHits,
+        translatedBlocks: session.translatedCount,
+      })
+      await renderReflowPagesToPdf(outDoc, reflowEntries, {
+        mode: opts.mode,
+        srcLang: opts.srcLang,
+        tgtLang: opts.tgtLang,
+        dpi,
+      })
+    }
+
+    opts.onProgress?.({
+      stage: 'saving',
+      message: 'Finalizing translated PDF…',
+      progress: 0.98,
+      currentPage: totalPages,
+      totalPages,
+      cacheHits: session.cacheHits,
+      translatedBlocks: session.translatedCount,
+    })
+
+    outDoc.setProducer('PaperFlow AI — Local PDF Translator')
+    outDoc.setTitle(`Translated (${opts.srcLang.toUpperCase()} → ${opts.tgtLang.toUpperCase()})`)
+    const bytes = await savePdf(outDoc)
+
+    opts.onProgress?.({
+      stage: 'saving',
+      message: 'Done!',
+      progress: 1,
+      currentPage: totalPages,
+      totalPages,
+      cacheHits: session.cacheHits,
+      translatedBlocks: session.translatedCount,
+    })
+
+    return {
+      bytes,
+      pageCount: outDoc.getPageCount(),
+      translatedBlocks: session.translatedCount,
+      skippedAlreadyTarget: session.skippedAlreadyTarget,
+      cacheHits: session.cacheHits,
+      ocrPages,
+      bijoyConvertedBlocks,
+      elapsedMs: Math.round(performance.now() - startedAt),
+    }
+  } finally {
+    session.dispose()
+    await closePdf(pdf)
+  }
+}
