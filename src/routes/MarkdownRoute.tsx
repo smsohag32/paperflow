@@ -221,6 +221,7 @@ export default function MarkdownRoute() {
   }, [isFullscreen])
 
   const activateDoc = (item: SavedMarkdownDoc) => {
+    const openingFromHub = activeId === null
     dirtyRef.current = false
     setActiveId(item.id)
     setFileName(item.fileName)
@@ -228,6 +229,7 @@ export default function MarkdownRoute() {
     setIsSaved(item.saved)
     setCreatedAt(item.createdAt)
     setOpenTabIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
+    if (openingFromHub) setIsFullscreen(true)
   }
 
   const openNewDoc = (initialName = 'untitled.md', initialContent = '', mode: ViewMode = 'split', markSaved = false) => {

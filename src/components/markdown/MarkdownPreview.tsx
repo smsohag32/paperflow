@@ -11,6 +11,9 @@ import {
   AlertTriangle,
   ShieldAlert,
   Link2,
+  Code2,
+  Download,
+  GitBranch,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -187,8 +190,200 @@ function MathInline({ tex }: { tex: string }) {
   return <span className="katex-inline align-baseline" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+let mermaidRenderCounter = 0
+
+function useIsDarkTheme(): boolean {
+  const [dark, setDark] = React.useState(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false,
+  )
+  React.useEffect(() => {
+    if (typeof document === 'undefined') return
+    const check = () => setDark(document.documentElement.classList.contains('dark'))
+    check()
+    const obs = new MutationObserver(check)
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => obs.disconnect()
+  }, [])
+  return dark
+}
+
+function normalizeMermaidSource(src: string): string {
+  return src
+    .replace(/[─—–]{2,}\s*[▶►>]/g, '-->')
+    .replace(/──/g, '--')
+    .replace(/→/g, '-->')
+    .trim()
+}
+
+function MermaidBlock({ code }: { code: string }) {
+  const isDark = useIsDarkTheme()
+  const [svg, setSvg] = React.useState<string | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [showCode, setShowCode] = React.useState(false)
+  const [copied, setCopied] = React.useState(false)
+
+  React.useEffect(() => {
+    let cancelled = false
+    const renderDiagram = async () => {
+      try {
+        const mod = await import('mermaid')
+        const mermaid = mod.default
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'loose',
+          theme: isDark ? 'dark' : 'default',
+          fontFamily: "'Inter', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif",
+          themeVariables: isDark
+            ? {
+                background: 'transparent',
+                primaryColor: '#1f2329',
+                primaryTextColor: '#e5e7eb',
+                primaryBorderColor: '#6b7280',
+                lineColor: '#9ca3af',
+                secondaryColor: '#272b33',
+                tertiaryColor: '#181b20',
+                fontSize: '13px',
+              }
+            : {
+                background: 'transparent',
+                primaryColor: '#f8fafc',
+                primaryTextColor: '#0f172a',
+                primaryBorderColor: '#94a3b8',
+                lineColor: '#64748b',
+                secondaryColor: '#f1f5f9',
+                tertiaryColor: '#ffffff',
+                fontSize: '13px',
+              },
+        })
+
+        const id = `pf-mermaid-${++mermaidRenderCounter}`
+        let renderedSvg = ''
+        try {
+          const res = await mermaid.render(id, code.trim())
+          renderedSvg = res.svg
+        } catch {
+          // Retry with normalized Unicode arrows (e.g. ──▶ or → converted to -->)
+          const res = await mermaid.render(`${id}-norm`, normalizeMermaidSource(code))
+          renderedSvg = res.svg
+        }
+
+        if (!cancelled) {
+          setSvg(renderedSvg)
+          setError(null)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSvg(null)
+          setError(err instanceof Error ? err.message : 'Unable to render Mermaid diagram')
+        }
+      }
+    }
+    renderDiagram()
+    return () => {
+      cancelled = true
+    }
+  }, [code, isDark])
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+      toast.success('Copied Mermaid source')
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      toast.error('Could not copy')
+    }
+  }
+
+  const handleDownloadSvg = () => {
+    if (!svg) return
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `diagram-${Date.now()}.svg`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <div className="group/mermaid my-4 overflow-hidden rounded-lg border border-border bg-[#f6f8fa] dark:bg-[#22252a]">
+      <div className="flex items-center justify-between border-b border-border/70 bg-secondary/50 px-3 py-1">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
+          <GitBranch className="size-3 text-primary" />
+          mermaid
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowCode((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background/90 hover:text-foreground"
+          >
+            <Code2 className="size-3" />
+            <span>{showCode ? 'Diagram' : 'Code'}</span>
+          </button>
+          {svg && !showCode && (
+            <button
+              type="button"
+              onClick={handleDownloadSvg}
+              title="Download SVG"
+              className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background/90 hover:text-foreground"
+            >
+              <Download className="size-3" />
+              <span>SVG</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background/90 hover:text-foreground"
+          >
+            {copied ? (
+              <>
+                <Check className="size-3 text-success" />
+                <span className="text-success">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="size-3" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {showCode || error ? (
+        <div>
+          {error && (
+            <div className="border-b border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+              Mermaid syntax notice: {error}
+            </div>
+          )}
+          <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13px] leading-[1.55] text-foreground select-text scrollbar-thin">
+            <code>{code}</code>
+          </pre>
+        </div>
+      ) : svg ? (
+        <div
+          className="flex items-center justify-center overflow-x-auto px-4 py-5 scrollbar-thin [&_svg]:h-auto [&_svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      ) : (
+        <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
+          Rendering diagram…
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = React.useState(false)
+
+  if (lang.trim().toLowerCase() === 'mermaid') {
+    return <MermaidBlock code={code} />
+  }
 
   const handleCopy = async () => {
     try {

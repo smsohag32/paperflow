@@ -1,6 +1,7 @@
 import { rgb, StandardFonts } from '@cantoo/pdf-lib'
 import { loadPdfDoc, loadPdfLib, savePdf } from '@/lib/pdf/pdflib'
 import { closePdf, openPdf } from '@/lib/pdf/pdfjs'
+import type { UnicodeTextSpan } from '@/lib/pdf/convert'
 import { throwIfAborted } from '@/lib/performance/task-queue'
 
 export interface OcrLanguage {
@@ -46,6 +47,97 @@ export interface OcrProgress {
   totalPages: number
   stage: string
   progress: number
+}
+
+export interface DetectedScriptInfo {
+  script: string
+  languages: string[]
+  confidence: number
+}
+
+const SCRIPT_TO_OCR_LANGS: Record<string, string[]> = {
+  Bengali: ['eng', 'ben'],
+  Devanagari: ['eng', 'hin'],
+  Arabic: ['eng', 'ara'],
+  Han: ['eng', 'chi_sim'],
+  HanS: ['eng', 'chi_sim'],
+  HanT: ['eng', 'chi_sim'],
+  Japanese: ['eng', 'jpn'],
+  Hiragana: ['eng', 'jpn'],
+  Katakana: ['eng', 'jpn'],
+  Latin: ['eng'],
+}
+
+/**
+ * Fast, lightweight script auto-detection on Page 1 using Tesseract OSD (~120 DPI).
+ * Automatically maps Bengali, Devanagari, Arabic, Chinese, Japanese, or Latin scans
+ * to the optimal OCR language packs; falls back cleanly to ['eng', 'ben'] if unavailable.
+ */
+export async function detectScannedScript(
+  file: Blob,
+  opts: { password?: string; signal?: AbortSignal } = {},
+): Promise<DetectedScriptInfo> {
+  const { createWorker } = await import('tesseract.js')
+  const isPdf = file.type === 'application/pdf' || (file instanceof File && file.name.toLowerCase().endsWith('.pdf'))
+
+  let canvas: HTMLCanvasElement | null = null
+  try {
+    throwIfAborted(opts.signal)
+    if (!isPdf) {
+      const bmp = await createImageBitmap(file)
+      canvas = document.createElement('canvas')
+      const maxDim = 1200
+      const ratio = Math.min(1, maxDim / Math.max(bmp.width, bmp.height))
+      canvas.width = Math.max(1, Math.floor(bmp.width * ratio))
+      canvas.height = Math.max(1, Math.floor(bmp.height * ratio))
+      canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+      bmp.close()
+    } else {
+      const pdf = await openPdf(file, { password: opts.password })
+      try {
+        const page = await pdf.getPage(1)
+        const vp = page.getViewport({ scale: 120 / 72 })
+        canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.floor(vp.width))
+        canvas.height = Math.max(1, Math.floor(vp.height))
+        const ctx = canvas.getContext('2d', { alpha: false })!
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise
+      } finally {
+        await closePdf(pdf)
+      }
+    }
+
+    throwIfAborted(opts.signal)
+    const worker = await createWorker('osd', 0, {
+      workerPath: '/vendor/tesseract/worker.min.js',
+      corePath: '/vendor/tesseract-core',
+      cacheMethod: 'write',
+      legacyCore: true,
+      legacyLang: true,
+    })
+
+    try {
+      const { data } = await worker.detect(canvas)
+      const script = data.script || 'Bengali'
+      const confidence = Math.round(data.script_confidence ?? 0)
+      const mapped = SCRIPT_TO_OCR_LANGS[script] ?? ['eng', 'ben']
+      // If Latin confidence is weak, include Bangla alongside English for safety
+      const languages = script === 'Latin' && confidence < 5 ? ['eng', 'ben'] : mapped
+      return { script, languages, confidence }
+    } finally {
+      await worker.terminate().catch(() => {})
+    }
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err
+    return { script: 'Auto (EN + বাংলা)', languages: ['eng', 'ben'], confidence: 0 }
+  } finally {
+    if (canvas) {
+      canvas.width = 0
+      canvas.height = 0
+    }
+  }
 }
 
 /**
@@ -228,4 +320,54 @@ export async function buildSearchablePdf(
 
   doc.setProducer('PaperFlow AI (OCR Searchable PDF)')
   return savePdf(doc)
+}
+
+/**
+ * Convert OCR word results into per-page UnicodeTextSpan arrays so Bangla, Hindi,
+ * Arabic & English scanned PDFs are 100% selectable, copyable, and searchable in PDF Workspace.
+ */
+export function ocrResultsToTextLayers(
+  ocrResults: OcrPageResult[],
+  totalPages: number,
+  pageHeightPt = 842,
+): UnicodeTextSpan[][] {
+  const pages: UnicodeTextSpan[][] = Array.from({ length: Math.max(1, totalPages) }, () => [])
+
+  for (const res of ocrResults) {
+    if (res.pageIndex < 0 || res.pageIndex >= pages.length) continue
+    // Group words on the same visual line so selection flows smoothly line-by-line
+    const sorted = [...res.words].sort((a, b) => (Math.abs(a.y - b.y) > 0.012 ? a.y - b.y : a.x - b.x))
+    const lines: OcrWord[][] = []
+    for (const w of sorted) {
+      const last = lines[lines.length - 1]
+      if (!last || Math.abs(last[0].y - w.y) > Math.max(0.01, last[0].h * 0.65)) {
+        lines.push([w])
+      } else {
+        last.push(w)
+      }
+    }
+
+    const spans: UnicodeTextSpan[] = []
+    for (const line of lines) {
+      line.sort((a, b) => a.x - b.x)
+      const x0 = Math.max(0, Math.min(...line.map((w) => w.x)))
+      const y0 = Math.max(0, Math.min(...line.map((w) => w.y)))
+      const x1 = Math.min(1, Math.max(...line.map((w) => w.x + w.w)))
+      const y1 = Math.min(1, Math.max(...line.map((w) => w.y + w.h)))
+      const avgH = line.reduce((s, w) => s + w.h, 0) / line.length
+      const text = line.map((w) => w.text.trim()).filter(Boolean).join(' ')
+      if (!text) continue
+      spans.push({
+        text,
+        x: x0,
+        y: y0,
+        w: Math.max(0.01, x1 - x0),
+        h: Math.max(0.01, y1 - y0),
+        fontSize: Math.max(7, Math.min(36, avgH * pageHeightPt * 0.85)),
+      })
+    }
+    pages[res.pageIndex] = spans
+  }
+
+  return pages
 }

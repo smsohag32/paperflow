@@ -137,8 +137,8 @@ export const TOOLS: ToolDef[] = [
   },
   {
     id: 'ocr',
-    name: 'OCR & Searchable PDF',
-    shortName: 'OCR',
+    name: 'OCR & Selectable PDF',
+    shortName: 'OCR & Selectable PDF',
     description: 'Extract text from scanned pages and build searchable PDFs locally.',
     route: '/ocr',
     icon: ScanText,

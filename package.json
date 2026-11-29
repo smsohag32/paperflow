@@ -36,6 +36,7 @@
     "katex": "^0.19.1",
     "lucide-react": "^1.77.0",
     "mammoth": "^1.13.0",
+    "mermaid": "^11.17.2",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",

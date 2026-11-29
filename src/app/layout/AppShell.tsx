@@ -79,7 +79,7 @@ const NAV_FEATURES = [
   { to: '/sign', label: 'Sign PDF', icon: PenTool },
   { to: '/convert', label: 'Convert Studio', icon: ArrowLeftRight },
   { to: '/media', label: 'Extract Images', icon: Images },
-  { to: '/ocr', label: 'OCR Studio', icon: ScanText },
+  { to: '/ocr', label: 'OCR & Selectable PDF', icon: ScanText },
   { to: '/enhance', label: 'Scan Enhance', icon: Wand2 },
   { to: '/translate', label: 'Translate PDF', icon: Languages },
   { to: '/ai', label: 'AI Workspace', icon: Sparkles },

@@ -192,6 +192,10 @@ describe('UI components', () => {
     // Add a second tab and toggle Fullscreen mode
     fireEvent.click(screen.getByRole('button', { name: /New Markdown tab/i }))
     expect(screen.getByText('2 open tabs')).toBeInTheDocument()
+    // Opens initially in Fullscreen mode; verify Exit -> Enter -> Exit toggle
+    expect(screen.getByRole('button', { name: /Exit Fullscreen/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Exit Fullscreen/i }))
+    expect(screen.getByRole('button', { name: /Enter Fullscreen/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Enter Fullscreen/i }))
     expect(screen.getByRole('button', { name: /Exit Fullscreen/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Exit Fullscreen/i }))
