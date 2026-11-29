@@ -46,6 +46,8 @@ export interface TranslatePdfOptions {
   pages?: number[]
   dpi?: number
   autoOcr?: boolean
+  ollamaUrl?: string
+  ollamaModel?: string
   libreUrl?: string
   libreApiKey?: string
   password?: string
@@ -88,11 +90,20 @@ function isRtlLang(code: string): boolean {
 }
 
 function getOcrLangCodes(srcLang: string, tgtLang: string): string[] {
+  const srcOcr = PDF_TRANSLATE_LANGUAGES.find((l) => l.code === srcLang)?.ocrCode
+  const tgtOcr = PDF_TRANSLATE_LANGUAGES.find((l) => l.code === tgtLang)?.ocrCode ?? 'ben'
   if (srcLang === 'auto') {
-    const tgtOcr = PDF_TRANSLATE_LANGUAGES.find((l) => l.code === tgtLang)?.ocrCode ?? 'ben'
-    return tgtOcr === 'eng' ? ['eng', 'ben'] : ['eng', tgtOcr]
+    // Always include both English + target (or Bangla + English) so mixed scanned pages read accurately
+    const langs = new Set<string>(['eng', 'ben', tgtOcr])
+    return Array.from(langs)
   }
-  return [PDF_TRANSLATE_LANGUAGES.find((l) => l.code === srcLang)?.ocrCode ?? 'eng']
+  // Even when a specific source language is chosen, include both source & target OCR models
+  // so mixed Bangla + English scanned pages never turn into gibberish!
+  const langs = new Set<string>()
+  if (srcOcr) langs.add(srcOcr)
+  langs.add(tgtOcr)
+  if (langs.size === 0) langs.add('eng')
+  return Array.from(langs)
 }
 
 function detectLanguageHeuristic(text: string): string {
@@ -161,20 +172,25 @@ export async function analyzePdfForTranslation(
       if (!bijoyDetected && looksLikeBijoyText(pageStr)) bijoyDetected = true
     }
 
-    const scriptInfo = analyzeTextScripts(sampleText)
-    const isMixedLanguage = scriptInfo.isMixed || (bijoyDetected && scriptInfo.scripts.includes('en'))
-    const detectedLanguage = isMixedLanguage
+    const trimmedSample = sampleText.trim()
+    // For scanned/image-only PDFs (almost no selectable text), NEVER guess 'en' — keep 'auto' so multi-language OCR runs!
+    const isScannedDoc = trimmedSample.length < 25
+    const scriptInfo = analyzeTextScripts(trimmedSample)
+    const isMixedLanguage = isScannedDoc || scriptInfo.isMixed || (bijoyDetected && scriptInfo.scripts.includes('en'))
+    const detectedLanguage = isScannedDoc
       ? 'auto'
-      : bijoyDetected
-        ? 'bn'
-        : detectLanguageHeuristic(sampleText)
+      : isMixedLanguage
+        ? 'auto'
+        : bijoyDetected
+          ? 'bn'
+          : detectLanguageHeuristic(trimmedSample)
     return {
       pageCount,
       scannedPages,
       bijoyDetected,
       isMixedLanguage,
       detectedScripts: bijoyDetected && !scriptInfo.scripts.includes('bn') ? ['bn', ...scriptInfo.scripts] : scriptInfo.scripts,
-      sampleText: sampleText.trim(),
+      sampleText: trimmedSample,
       detectedLanguage,
     }
   } finally {
@@ -312,9 +328,15 @@ function buildBlocksFromSpans(spans: RawSpan[], pageWidth: number): { blocks: Pa
   }
   flushLine()
 
-  // 3. Merge vertically adjacent lines into Paragraph Blocks
-  // Sort by column/position: top-to-bottom
+  // 3. Merge vertically adjacent lines into Paragraph Blocks (preserving headings, bullets & indentation!)
   lines.sort((a, b) => (Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x))
+
+  // Compute median font size on the page to identify headings accurately
+  const sortedSizes = lines.map((l) => l.fontSize).sort((a, b) => a - b)
+  const medianSize = sortedSizes[Math.floor(sortedSizes.length / 2)] ?? 11
+
+  const BULLET_OR_ITEM_RE = /^([•●▪▸·°\-–—*]|\d+[.)]|[০-৯]+[.)]|[a-zA-Z][.)])\s/
+  const HEADING_HINT_RE = /^(অধ্যায়|অধ্যায়|chapter|section|part|note:|নোট:|সমাপ্তি নোট|summary|conclusion|[০-৯]+\.\s|\d+\.\s)/i
 
   const blocks: PageTextBlock[] = []
   let bijoyCount = 0
@@ -322,20 +344,45 @@ function buildBlocksFromSpans(spans: RawSpan[], pageWidth: number): { blocks: Pa
   for (const line of lines) {
     if (line.bijoyConverted) bijoyCount++
 
+    // Mark prominent lines as bold headings automatically if significantly larger than body text
+    const isProminentHeading = line.fontSize >= medianSize * 1.22
+    const looksLikeHeading =
+      isProminentHeading ||
+      line.isBold ||
+      (line.text.length < 75 && (line.text.endsWith(':') || HEADING_HINT_RE.test(line.text)))
+
     // Try to merge into an existing open block directly above this line
     let merged = false
     for (let i = blocks.length - 1; i >= Math.max(0, blocks.length - 6); i--) {
       const b = blocks[i]
       const vGap = line.y - (b.y + b.height)
-      const maxGap = Math.max(5, b.fontSize * 0.85)
-      const sameStyle = Math.abs(b.fontSize - line.fontSize) <= 1.8 && b.isBold === line.isBold
+      const maxGap = Math.max(4, b.fontSize * 0.62)
+      const sizeRatio = Math.max(b.fontSize, line.fontSize) / Math.max(1, Math.min(b.fontSize, line.fontSize))
+      const sameStyle = sizeRatio <= 1.18 && b.isBold === (line.isBold || isProminentHeading)
       const bRight = b.x + b.width
       const overlap = Math.min(bRight, line.right) - Math.max(b.x, line.x)
-      const leftClose = Math.abs(b.x - line.x) <= Math.max(36, b.fontSize * 3)
-      const startsBullet = /^([•●▪▸\-–—*]|\d+[.)]|[a-zA-Z][.)])\s/.test(line.text)
+      // Strict indentation check so indented bullet lists don't merge into headings above them
+      const leftClose = Math.abs(b.x - line.x) <= Math.max(14, b.fontSize * 1.4)
+      const startsBullet = BULLET_OR_ITEM_RE.test(line.text)
+      const prevWasShortHeading =
+        b.lineCount === 1 &&
+        b.text.length < 75 &&
+        (b.isBold || b.text.endsWith(':') || b.fontSize >= medianSize * 1.15) &&
+        !isProminentHeading
 
-      if (vGap >= -4 && vGap <= maxGap && sameStyle && overlap > 0 && leftClose && !startsBullet) {
-        // Merge hyphenated words cleanly
+      // Allow a 2-line wrapped heading to merge ONLY if both lines are large headings
+      const bothLargeHeadings = b.fontSize >= medianSize * 1.22 && isProminentHeading
+
+      if (
+        vGap >= -4 &&
+        vGap <= maxGap &&
+        sameStyle &&
+        overlap > 0 &&
+        leftClose &&
+        !startsBullet &&
+        (!prevWasShortHeading || bothLargeHeadings) &&
+        (!looksLikeHeading || bothLargeHeadings)
+      ) {
         if (b.text.endsWith('-') && /^[a-z]/.test(line.text)) {
           b.text = b.text.slice(0, -1) + line.text
         } else {
@@ -359,7 +406,7 @@ function buildBlocksFromSpans(spans: RawSpan[], pageWidth: number): { blocks: Pa
         width: Math.max(12, Math.min(pageWidth - line.x, line.right - line.x)),
         height: Math.max(line.fontSize * 1.15, line.bottom - line.y),
         fontSize: line.fontSize,
-        isBold: line.isBold,
+        isBold: line.isBold || isProminentHeading,
         isItalic: line.isItalic,
         text: line.text,
         lineCount: 1,
@@ -433,14 +480,22 @@ async function extractOcrPageBlocks(
   const ocrResults = await runOcrOnPdf(file, {
     languages: getOcrLangCodes(srcLang, tgtLang),
     pages: [pageIndex],
-    dpi: 180,
+    dpi: 240,
     password,
     signal,
   })
   const pageRes = ocrResults[0]
   if (!pageRes || !pageRes.words.length) return []
 
-  const spans: RawSpan[] = pageRes.words.map((w) => {
+  // Filter out very low-confidence OCR noise/artifacts while keeping real Bangla & English words
+  const cleanWords = pageRes.words.filter((w) => {
+    const t = w.text.trim()
+    if (!t) return false
+    if (w.confidence < 28 && t.length <= 3) return false
+    return true
+  })
+
+  const spans: RawSpan[] = cleanWords.map((w) => {
     const px = w.x * pageWidth
     const py = w.y * pageHeight
     const pw = Math.max(4, w.w * pageWidth)
@@ -464,9 +519,9 @@ async function extractOcrPageBlocks(
   return blocks.map((b) => ({ ...b, fromOcr: true }))
 }
 
-/* ────────────── Smart Background & Contrast Color Sampling ────────────── */
+/* ────────────── Smart Background, Foreground Ink Color & Boldness Sampling ────────────── */
 
-function sampleBoxColors(
+function sampleBoxVisualStyle(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -474,25 +529,24 @@ function sampleBoxColors(
   h: number,
   canvasW: number,
   canvasH: number,
-): { bgCss: string; textCss: string } {
-  // Sample pixels along the perimeter slightly outside the text box to find the true background color
+): { bgCss: string; textCss: string; detectedBold: boolean } {
+  // 1. Sample perimeter pixels slightly outside the text box to find true background color
   const pad = 3
   const x0 = Math.max(0, Math.floor(x - pad))
   const y0 = Math.max(0, Math.floor(y - pad))
   const x1 = Math.min(canvasW - 1, Math.ceil(x + w + pad))
   const y1 = Math.min(canvasH - 1, Math.ceil(y + h + pad))
 
-  const samples: [number, number, number][] = []
+  const bgSamples: [number, number, number][] = []
   const samplePoint = (px: number, py: number) => {
     try {
       const d = ctx.getImageData(px, py, 1, 1).data
-      samples.push([d[0], d[1], d[2]])
+      bgSamples.push([d[0], d[1], d[2]])
     } catch {
       /* ignore */
     }
   }
 
-  // Sample 8 perimeter points
   const midX = Math.floor((x0 + x1) / 2)
   const midY = Math.floor((y0 + y1) / 2)
   samplePoint(x0, y0)
@@ -504,20 +558,74 @@ function sampleBoxColors(
   samplePoint(midX, y1)
   samplePoint(x1, y1)
 
-  if (!samples.length) return { bgCss: '#ffffff', textCss: '#111827' }
+  if (!bgSamples.length) return { bgCss: '#ffffff', textCss: '#111827', detectedBold: false }
 
-  // Median RGB resists stray borders or neighboring text pixels
-  const rs = samples.map((s) => s[0]).sort((a, b) => a - b)
-  const gs = samples.map((s) => s[1]).sort((a, b) => a - b)
-  const bs = samples.map((s) => s[2]).sort((a, b) => a - b)
-  const mid = Math.floor(samples.length / 2)
-  const r = rs[mid]
-  const g = gs[mid]
-  const b = bs[mid]
+  const rs = bgSamples.map((s) => s[0]).sort((a, b) => a - b)
+  const gs = bgSamples.map((s) => s[1]).sort((a, b) => a - b)
+  const bs = bgSamples.map((s) => s[2]).sort((a, b) => a - b)
+  const mid = Math.floor(bgSamples.length / 2)
+  const bgR = rs[mid]
+  const bgG = gs[mid]
+  const bgB = bs[mid]
 
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-  const textCss = luminance < 0.48 ? '#f8fafc' : '#111827'
-  return { bgCss: `rgb(${r}, ${g}, ${b})`, textCss }
+  const bgLum = (0.299 * bgR + 0.587 * bgG + 0.114 * bgB) / 255
+  let textCss = bgLum < 0.48 ? '#f8fafc' : '#111827'
+  let detectedBold = false
+
+  // 2. Sample interior pixels to recover true original ink color (navy/colored headings, gray body) & boldness!
+  try {
+    const ix = Math.max(0, Math.floor(x))
+    const iy = Math.max(0, Math.floor(y))
+    const iw = Math.max(1, Math.min(canvasW - ix, Math.ceil(w)))
+    const ih = Math.max(1, Math.min(canvasH - iy, Math.ceil(h)))
+    const img = ctx.getImageData(ix, iy, iw, ih).data
+
+    const inkPixels: [number, number, number, number][] = [] // r, g, b, dist
+    let totalSampled = 0
+    const step = Math.max(1, Math.floor(Math.sqrt((iw * ih) / 1400)))
+
+    for (let py = 0; py < ih; py += step) {
+      for (let px = 0; px < iw; px += step) {
+        totalSampled++
+        const idx = (py * iw + px) * 4
+        const r = img[idx]
+        const g = img[idx + 1]
+        const b = img[idx + 2]
+        const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB)
+        if (dist > 75) {
+          inkPixels.push([r, g, b, dist])
+        }
+      }
+    }
+
+    if (inkPixels.length >= 6) {
+      // Take the top 35% strongest-contrast ink pixels (core of strokes, avoiding anti-aliased edges)
+      inkPixels.sort((a, b) => b[3] - a[3])
+      const coreCount = Math.max(4, Math.floor(inkPixels.length * 0.35))
+      let sr = 0
+      let sg = 0
+      let sb = 0
+      for (let k = 0; k < coreCount; k++) {
+        sr += inkPixels[k][0]
+        sg += inkPixels[k][1]
+        sb += inkPixels[k][2]
+      }
+      const tr = Math.round(sr / coreCount)
+      const tg = Math.round(sg / coreCount)
+      const tb = Math.round(sb / coreCount)
+      textCss = `rgb(${tr}, ${tg}, ${tb})`
+
+      // Bold strokes cover significantly more of the bounding box area than regular text
+      const inkRatio = inkPixels.length / Math.max(1, totalSampled)
+      if (inkRatio >= 0.23) {
+        detectedBold = true
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return { bgCss: `rgb(${bgR}, ${bgG}, ${bgB})`, textCss, detectedBold }
 }
 
 /* ────────────── Word-Wrap & Auto-Fit Text Renderer (Crisp Bangla/Unicode) ────────────── */
@@ -549,62 +657,80 @@ function drawAutoFittedBlock(
   tgtLang: string,
   canvasW: number,
   canvasH: number,
+  allBlocks: PageTextBlock[],
 ) {
   const text = (block.translatedText ?? block.text).trim()
   if (!text) return
 
-  const pad = Math.max(1.5, 1.5 * scale)
+  const pad = Math.max(2.5, (block.fromOcr ? 3.5 : 2) * scale)
   const bx = Math.max(0, block.x * scale - pad)
   const by = Math.max(0, block.y * scale - pad)
   const bw = Math.min(canvasW - bx, block.width * scale + pad * 2)
-  const bh = Math.min(canvasH - by, block.height * scale + pad * 2)
+  const bh = Math.min(canvasH - by, block.height * scale + pad * 2.4)
 
-  // 1. Sample background & contrasting text colors
-  const { bgCss, textCss } = sampleBoxColors(ctx, bx, by, bw, bh, canvasW, canvasH)
+  // 1. Sample true background color, original foreground ink color, and visual boldness!
+  const { bgCss, textCss, detectedBold } = sampleBoxVisualStyle(ctx, bx, by, bw, bh, canvasW, canvasH)
 
   // 2. Mask original text cleanly with matched background color
   ctx.save()
   ctx.fillStyle = bgCss
   ctx.fillRect(bx, by, bw, bh)
 
-  // 3. Auto-fit translated text inside the bounding box (allows modest width breathing room for single-line headings)
+  // 3. Find safe available width to the right (don't collide with neighboring column blocks!)
+  const pageRightMargin = canvasW - Math.max(20 * scale, bx * 0.35)
+  let maxSafeRight = pageRightMargin
+  for (const other of allBlocks) {
+    if (other === block) continue
+    const oy = other.y * scale
+    const ob = (other.y + other.height) * scale
+    const ox = other.x * scale
+    const verticallyOverlaps = oy < by + bh + 4 * scale && ob > by - 4 * scale
+    if (verticallyOverlaps && ox > bx + bw * 0.5) {
+      maxSafeRight = Math.min(maxSafeRight, ox - 8 * scale)
+    }
+  }
+
+  // 4. Auto-fit translated text while preserving original visual hierarchy & readable size!
   const fontFamily = getTargetFontFamily(tgtLang)
-  const weight = block.isBold ? '700' : '400'
+  const isBold = block.isBold || detectedBold
+  const weight = isBold ? '700' : '400'
   const italic = block.isItalic ? 'italic ' : ''
   const rtl = isRtlLang(tgtLang)
 
-  const availW = Math.max(24, block.lineCount === 1 ? Math.min(canvasW - bx - 8, bw * 1.15) : bw)
-  const maxBoxH = Math.max(bh * 1.12, block.fontSize * scale * 1.45)
+  const expandedW = Math.max(bw, Math.min(maxSafeRight - bx, bw * 1.25))
+  const availW = Math.max(28, expandedW)
+  const maxBoxH = Math.max(bh * 1.18, block.fontSize * scale * 1.5)
 
-  let fontPx = Math.max(7 * scale, block.fontSize * scale * (tgtLang === 'bn' ? 0.94 : 0.96))
-  const minFontPx = Math.max(5.5 * scale, fontPx * 0.58)
+  // Start at 100% of original font size and never shrink below 76% so headings & body stay proportional!
+  let fontPx = Math.max(8 * scale, block.fontSize * scale * (block.fromOcr ? 1.04 : 0.98))
+  const minFontPx = Math.max(7.5 * scale, fontPx * 0.76)
 
   let lines: string[] = []
-  let lineHeight = fontPx * 1.28
+  let lineHeight = fontPx * 1.3
 
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     ctx.font = `${italic}${weight} ${fontPx.toFixed(1)}px ${fontFamily}`
-    lineHeight = fontPx * (tgtLang === 'bn' ? 1.32 : 1.24)
+    lineHeight = fontPx * (tgtLang === 'bn' ? 1.34 : 1.26)
     lines = wrapCanvasText(ctx, text, availW)
     const totalH = lines.length * lineHeight
     if (totalH <= maxBoxH || fontPx <= minFontPx) break
-    fontPx = Math.max(minFontPx, fontPx * 0.9)
+    fontPx = Math.max(minFontPx, fontPx * 0.93)
   }
 
-  // Re-mask slightly taller area ONLY if single-line expanded slightly, keeping clean look
+  // Re-mask slightly if wrapped text expanded gently within safe area
   const renderedH = lines.length * lineHeight
-  if (renderedH > bh && renderedH <= bh * 1.22) {
+  if (renderedH > bh && renderedH <= bh * 1.25) {
     ctx.fillStyle = bgCss
     ctx.fillRect(bx, by, Math.min(canvasW - bx, availW + pad), renderedH + pad)
   }
 
-  // 4. Draw crisp shaped text
+  // 5. Draw crisp shaped text with original ink color & weight
   ctx.fillStyle = textCss
   ctx.textBaseline = 'top'
   ctx.direction = rtl ? 'rtl' : 'ltr'
   ctx.textAlign = rtl ? 'right' : 'left'
   const drawX = rtl ? bx + availW : bx + pad * 0.5
-  let drawY = by + pad * 0.4
+  let drawY = by + pad * 0.35
 
   for (const line of lines) {
     if (drawY + fontPx * 0.5 > canvasH) break
@@ -641,7 +767,7 @@ async function renderTranslatedPreserveCanvas(
   for (const block of blocks) {
     if (shouldSkipTranslation(block.text)) continue
     if (!block.translatedText || block.translatedText.trim() === block.text.trim()) continue
-    drawAutoFittedBlock(ctx, block, scale, tgtLang, canvas.width, canvas.height)
+    drawAutoFittedBlock(ctx, block, scale, tgtLang, canvas.width, canvas.height, blocks)
   }
 
   return { canvas, origWidth: baseVp.width, origHeight: baseVp.height }
@@ -841,6 +967,8 @@ export async function previewTranslatedPage(
     engine: opts.engine,
     srcLang: opts.srcLang,
     tgtLang: opts.tgtLang,
+    ollamaUrl: opts.ollamaUrl,
+    ollamaModel: opts.ollamaModel,
     libreUrl: opts.libreUrl,
     libreApiKey: opts.libreApiKey,
   })
@@ -922,6 +1050,8 @@ export async function translatePdfDocument(file: File, opts: TranslatePdfOptions
     engine: opts.engine,
     srcLang: opts.srcLang,
     tgtLang: opts.tgtLang,
+    ollamaUrl: opts.ollamaUrl,
+    ollamaModel: opts.ollamaModel,
     libreUrl: opts.libreUrl,
     libreApiKey: opts.libreApiKey,
   })

@@ -16,6 +16,7 @@ import {
   FileBadge2,
   Images,
   Languages,
+  HardDrive,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -166,6 +167,17 @@ export const TOOLS: ToolDef[] = [
     category: 'ai',
     keywords: ['translate', 'translator', 'bangla', 'bengali', 'english', 'hindi', 'arabic', 'language', 'bilingual', 'pdf'],
     quick: true,
+    ai: true,
+  },
+  {
+    id: 'models',
+    name: 'Offline Models Manager',
+    shortName: 'Offline Models',
+    description: 'Download, preload, unload RAM, or delete local AI & translation models (NLLB-200, M2M100, Qwen, Ollama).',
+    route: '/models',
+    icon: HardDrive,
+    category: 'ai',
+    keywords: ['models', 'offline', 'download', 'cache', 'nllb', 'm2m100', 'ollama', 'ram', 'storage', 'local ai'],
     ai: true,
   },
   {

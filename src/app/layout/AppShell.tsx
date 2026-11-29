@@ -15,6 +15,7 @@ import {
   Table2,
   Sparkles,
   Languages,
+  HardDrive,
   GitCompareArrows,
   FileBadge2,
   Images,
@@ -82,6 +83,7 @@ const NAV_FEATURES = [
   { to: '/enhance', label: 'Scan Enhance', icon: Wand2 },
   { to: '/translate', label: 'Translate PDF', icon: Languages },
   { to: '/ai', label: 'AI Workspace', icon: Sparkles },
+  { to: '/models', label: 'Offline Models', icon: HardDrive },
   { to: '/extract', label: 'Extract Data', icon: Table2 },
   { to: '/protect', label: 'Protect & Redact', icon: ShieldCheck },
 ]
@@ -192,7 +194,7 @@ export function AppShell() {
     await handleGlobalUpload([found.file])
   }
 
-  const SidebarNav = ({ isMobile = false }: { isMobile?: boolean }) => {
+  const renderSidebarNav = (isMobile = false) => {
     const compact = collapsed && !isMobile
     const isRouteActive = (item: { to: string; end?: boolean }) => {
       if (item.to.includes('?')) return location.pathname + location.search === item.to
@@ -374,7 +376,7 @@ export function AppShell() {
           collapsed ? 'w-[58px]' : 'w-[228px]',
         )}
       >
-        <SidebarNav />
+        {renderSidebarNav(false)}
         {/* Subtle edge collapse/expand handle */}
         <Tip label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} side="right">
           <button
@@ -399,7 +401,7 @@ export function AppShell() {
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
-          <SidebarNav isMobile />
+          {renderSidebarNav(true)}
         </SheetContent>
       </Sheet>
 

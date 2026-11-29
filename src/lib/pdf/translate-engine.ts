@@ -1,6 +1,6 @@
 import { aiClient, type AiProgressEvent } from '@/lib/ai/engine'
 
-export type TranslationEngineKind = 'browser' | 'local-ai' | 'libre'
+export type TranslationEngineKind = 'browser' | 'ollama' | 'local-nllb' | 'local-ai' | 'libre'
 
 export interface TranslateLanguage {
   code: string
@@ -25,6 +25,32 @@ export const PDF_TRANSLATE_LANGUAGES: TranslateLanguage[] = [
 ]
 
 export const LOCAL_TRANSLATION_MODEL_ID = 'Xenova/m2m100_418M'
+export const LOCAL_NLLB_MODEL_ID = 'Xenova/nllb-200-distilled-600M'
+
+/* ────────────── Local Ollama Probe (Free 95-98% Context-Aware AI) ────────────── */
+
+export interface OllamaProbeResult {
+  ok: boolean
+  models: string[]
+  error?: string
+}
+
+export async function probeOllamaServer(baseUrl = 'http://localhost:11434'): Promise<OllamaProbeResult> {
+  const clean = baseUrl.replace(/\/+$/, '')
+  try {
+    const res = await fetch(`${clean}/api/tags`, { method: 'GET' })
+    if (!res.ok) return { ok: false, models: [], error: `HTTP ${res.status}` }
+    const data = (await res.json()) as { models?: { name: string }[] }
+    const models = (data.models ?? []).map((m) => m.name).filter(Boolean)
+    return { ok: true, models }
+  } catch (err) {
+    return {
+      ok: false,
+      models: [],
+      error: err instanceof Error ? err.message : 'Ollama not reachable at ' + clean,
+    }
+  }
+}
 
 /* ────────────── Browser Native Translator API (Chrome/Edge On-Device AI) ────────────── */
 
@@ -257,6 +283,8 @@ export interface TranslationSessionOptions {
   /** Pass 'auto' to auto-detect each block/segment (ideal for mixed Bangla + English PDFs). */
   srcLang: string
   tgtLang: string
+  ollamaUrl?: string
+  ollamaModel?: string
   libreUrl?: string
   libreApiKey?: string
   onModelProgress?: (info: { stage: string; progress: number }) => void
@@ -266,6 +294,8 @@ export class PdfTranslationSession {
   private engine: TranslationEngineKind
   private srcLang: string
   private tgtLang: string
+  private ollamaUrl: string
+  private ollamaModel: string
   private libreUrl: string
   private libreApiKey: string
   private nativeTranslators = new Map<string, NativeTranslatorInstance>()
@@ -278,6 +308,8 @@ export class PdfTranslationSession {
     this.engine = opts.engine
     this.srcLang = opts.srcLang
     this.tgtLang = opts.tgtLang
+    this.ollamaUrl = (opts.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')
+    this.ollamaModel = (opts.ollamaModel || 'gemma3:4b').trim()
     this.libreUrl = (opts.libreUrl || 'http://localhost:5000/translate').trim()
     this.libreApiKey = (opts.libreApiKey || '').trim()
   }
@@ -322,15 +354,29 @@ export class PdfTranslationSession {
       return
     }
 
-    if (this.engine === 'local-ai') {
-      onProgress?.({ stage: 'Loading local M2M100 model (cached in browser)…', progress: 0.05 })
-      await aiClient.loadModel(LOCAL_TRANSLATION_MODEL_ID, (ev: AiProgressEvent) => {
+    if (this.engine === 'local-ai' || this.engine === 'local-nllb') {
+      const modelId = this.engine === 'local-nllb' ? LOCAL_NLLB_MODEL_ID : LOCAL_TRANSLATION_MODEL_ID
+      const label = this.engine === 'local-nllb' ? 'NLLB-200 600M (High-Accuracy)' : 'M2M100 418M'
+      onProgress?.({ stage: `Loading local ${label} model (cached in browser)…`, progress: 0.05 })
+      await aiClient.loadModel(modelId, (ev: AiProgressEvent) => {
         onProgress?.({
           stage: ev.file ? `Loading ${ev.file}` : ev.status || 'Downloading model…',
           progress: ev.progress ?? 0.5,
         })
       })
-      onProgress?.({ stage: 'Local ONNX model ready', progress: 1 })
+      onProgress?.({ stage: `Local ${label} model ready`, progress: 1 })
+      return
+    }
+
+    if (this.engine === 'ollama') {
+      onProgress?.({ stage: `Checking local Ollama (${this.ollamaModel})…`, progress: 0.2 })
+      const probe = await probeOllamaServer(this.ollamaUrl)
+      if (!probe.ok) {
+        throw new Error(
+          `Cannot connect to Ollama at ${this.ollamaUrl}. Make sure Ollama is running with OLLAMA_ORIGINS="*" enabled.`,
+        )
+      }
+      onProgress?.({ stage: `Connected to Ollama (${this.ollamaModel})`, progress: 1 })
       return
     }
 
@@ -420,8 +466,37 @@ export class PdfTranslationSession {
       return translator.translate(chunk)
     }
 
-    if (this.engine === 'local-ai') {
-      return aiClient.translate(LOCAL_TRANSLATION_MODEL_ID, chunk, src, this.tgtLang)
+    if (this.engine === 'local-ai' || this.engine === 'local-nllb') {
+      const modelId = this.engine === 'local-nllb' ? LOCAL_NLLB_MODEL_ID : LOCAL_TRANSLATION_MODEL_ID
+      return aiClient.translate(modelId, chunk, src, this.tgtLang)
+    }
+
+    if (this.engine === 'ollama') {
+      const tgtMeta = PDF_TRANSLATE_LANGUAGES.find((l) => l.code === this.tgtLang)
+      const tgtName = tgtMeta ? `${tgtMeta.name} (${tgtMeta.nativeName})` : this.tgtLang
+      const res = await fetch(`${this.ollamaUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: this.ollamaModel,
+          stream: false,
+          options: { temperature: 0.1 },
+          messages: [
+            {
+              role: 'system',
+              content: `You are a professional document translator. Translate the user's text accurately and naturally into ${tgtName}. Preserve numbers, proper nouns, and meaning faithfully. Output ONLY the translated text with no explanations, quotes, or notes.`,
+            },
+            { role: 'user', content: chunk },
+          ],
+        }),
+        signal,
+      })
+      if (!res.ok) {
+        const msg = await res.text().catch(() => res.statusText)
+        throw new Error(`Ollama error (${res.status}): ${msg.slice(0, 140)}`)
+      }
+      const data = (await res.json()) as { message?: { content?: string } }
+      return (data.message?.content ?? chunk).trim()
     }
 
     // Open-source LibreTranslate (self-hosted / local instance)

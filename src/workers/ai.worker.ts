@@ -10,6 +10,26 @@ type WorkerReq =
   | { id: string; type: 'translate'; modelId: string; text: string; srcLang: string; tgtLang: string }
   | { id: string; type: 'unload'; modelId?: string }
 
+const NLLB_LANG_CODES: Record<string, string> = {
+  en: 'eng_Latn',
+  bn: 'ben_Beng',
+  hi: 'hin_Deva',
+  ar: 'arb_Arab',
+  es: 'spa_Latn',
+  fr: 'fra_Latn',
+  de: 'deu_Latn',
+  pt: 'por_Latn',
+  zh: 'zho_Hans',
+  ja: 'jpn_Jpan',
+}
+
+function resolveModelLangCode(modelId: string, code: string): string {
+  if (modelId.toLowerCase().includes('nllb')) {
+    return NLLB_LANG_CODES[code] ?? code
+  }
+  return code
+}
+
 const loaded = new Map<string, { task: string; pipe: unknown }>()
 
 function post(msg: unknown) {
@@ -94,13 +114,15 @@ self.onmessage = async (e: MessageEvent<WorkerReq>) => {
       ) => Promise<{ translation_text: string }[]>
       const paragraphs = req.text.split(/\n{2,}/)
       const translated: string[] = []
+      const srcCode = resolveModelLangCode(req.modelId, req.srcLang)
+      const tgtCode = resolveModelLangCode(req.modelId, req.tgtLang)
       for (let i = 0; i < paragraphs.length; i++) {
         const p = paragraphs[i].trim()
         if (!p) {
           translated.push('')
           continue
         }
-        const res = await translator(p, { src_lang: req.srcLang, tgt_lang: req.tgtLang })
+        const res = await translator(p, { src_lang: srcCode, tgt_lang: tgtCode })
         translated.push(res?.[0]?.translation_text ?? p)
         post({ id: req.id, type: 'progress', status: 'translating', progress: (i + 1) / paragraphs.length })
       }
