@@ -158,6 +158,32 @@ export async function renderTextLayer(
   container.style.setProperty('--scale-factor', String(opts.scale))
   container.style.setProperty('--total-scale-factor', String(opts.scale))
 
+  // Prefer recorded Unicode (Bangla/multilingual) selectable text layer when available
+  // (used by Converted, Translated, and OCR Searchable PDFs so Bangla + English both select cleanly).
+  const customPages = await kvGet<UnicodeTextSpan[][]>(`textlayer:${sourceId}`).catch(() => undefined)
+  const customSpans = customPages?.[pageIndex]
+  if (!opts.signal?.aborted && customSpans?.length) {
+    const frag = document.createDocumentFragment()
+    for (const s of customSpans) {
+      const el = document.createElement('span')
+      el.textContent = s.text
+      el.style.left = `${s.x * 100}%`
+      el.style.top = `${s.y * 100}%`
+      el.style.width = `${s.w * 100}%`
+      el.style.height = `${s.h * 100}%`
+      el.style.setProperty('--font-height', `${s.fontSize}px`)
+      el.style.fontFamily =
+        "'Noto Sans Bengali', 'Hind Siliguri', 'Nirmala UI', 'Vrinda', 'Inter', system-ui, sans-serif"
+      frag.appendChild(el)
+      frag.appendChild(document.createElement('br'))
+    }
+    const end = document.createElement('div')
+    end.className = 'endOfContent'
+    frag.appendChild(end)
+    container.replaceChildren(frag)
+    return
+  }
+
   const textLayer = new lib.TextLayer({
     textContentSource: page.streamTextContent(),
     container,
@@ -170,33 +196,6 @@ export async function renderTextLayer(
     await textLayer.render()
   } finally {
     opts.signal?.removeEventListener('abort', onAbort)
-  }
-
-  // Fallback for locally converted Unicode (e.g. Bangla .md / .txt) PDFs:
-  // mount the exact recorded selectable text spans into the text layer.
-  if (!opts.signal?.aborted && container.querySelectorAll('span').length === 0) {
-    const customPages = await kvGet<UnicodeTextSpan[][]>(`textlayer:${sourceId}`).catch(() => undefined)
-    const spans = customPages?.[pageIndex]
-    if (!opts.signal?.aborted && spans?.length) {
-      const frag = document.createDocumentFragment()
-      for (const s of spans) {
-        const el = document.createElement('span')
-        el.textContent = s.text
-        el.style.left = `${s.x * 100}%`
-        el.style.top = `${s.y * 100}%`
-        el.style.width = `${s.w * 100}%`
-        el.style.height = `${s.h * 100}%`
-        el.style.setProperty('--font-height', `${s.fontSize}px`)
-        el.style.fontFamily =
-          "'Noto Sans Bengali', 'Hind Siliguri', 'Nirmala UI', 'Vrinda', 'Inter', system-ui, sans-serif"
-        frag.appendChild(el)
-        frag.appendChild(document.createElement('br'))
-      }
-      const end = document.createElement('div')
-      end.className = 'endOfContent'
-      frag.appendChild(end)
-      container.replaceChildren(frag)
-    }
   }
 }
 

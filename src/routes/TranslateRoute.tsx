@@ -25,6 +25,11 @@ import {
   Clock,
   Layers,
   RotateCcw,
+  LayoutGrid,
+  TableProperties,
+  Trash2,
+  Bookmark,
+  BookmarkCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -52,11 +57,38 @@ import {
   type TranslateProgressEvent,
 } from '@/lib/pdf/translate-pdf'
 import { parsePageRange } from '@/lib/pdf/page-range'
+import { convertedTextLayers } from '@/lib/pdf/convert'
 import { downloadBlob, pdfBlob } from '@/lib/utils/download'
-import { formatBytes, withSuffix } from '@/lib/utils/format'
-import { addHistory } from '@/lib/storage/repo'
+import { formatBytes, formatRelativeTime, withSuffix } from '@/lib/utils/format'
+import {
+  addHistory,
+  addLibraryFile,
+  deleteLibraryFile,
+  getLibraryFile,
+  listLibraryFiles,
+} from '@/lib/storage/repo'
+import { kvGet, kvSet } from '@/lib/storage/db'
 import { useWorkspace } from '@/stores/workspace'
 import { cn } from '@/lib/utils/cn'
+
+interface TranslatedProjectRecord {
+  id: string
+  libraryFileId: string
+  sourceName: string
+  outputName: string
+  srcLang: string
+  tgtLang: string
+  mode: TranslateOutputMode
+  engine?: TranslationEngineKind
+  dpi?: '120' | '150' | '200'
+  pageRange?: string
+  pageCount: number
+  size: number
+  status: 'translated' | 'draft'
+  createdAt: number
+}
+
+const RECENT_TRANSLATED_KEY = 'translate:recent-projects'
 
 const QUICK_PAIRS: { src: string; tgt: string; label: string }[] = [
   { src: 'auto', tgt: 'bn', label: 'Any / Mixed → বাংলা' },
@@ -152,6 +184,41 @@ export default function TranslateRoute() {
   const startedAtRef = React.useRef<number>(0)
   const abortRef = React.useRef<AbortController | null>(null)
 
+  // Recent Translate Projects ONLY (Box / Table view)
+  const [recentProjects, setRecentProjects] = React.useState<TranslatedProjectRecord[]>([])
+  const [recentLoading, setRecentLoading] = React.useState(true)
+  const [recentView, setRecentView] = React.useState<'cards' | 'table'>('cards')
+  const [recentFilter, setRecentFilter] = React.useState<'all' | 'translated' | 'draft'>('all')
+  const [busyRecentId, setBusyRecentId] = React.useState<string | null>(null)
+  const [savingProject, setSavingProject] = React.useState(false)
+  const [projectSaved, setProjectSaved] = React.useState(false)
+
+  const loadRecentProjects = React.useCallback(async () => {
+    setRecentLoading(true)
+    try {
+      const [savedTranslated, libFiles] = await Promise.all([
+        kvGet<TranslatedProjectRecord[]>(RECENT_TRANSLATED_KEY).then((v) => v ?? []),
+        listLibraryFiles(50),
+      ])
+
+      const libIds = new Set(libFiles.map((f) => f.id))
+      // ONLY show projects saved or translated inside the PDF Translator!
+      const valid = savedTranslated
+        .filter((rec) => libIds.has(rec.libraryFileId))
+        .map((rec) => ({ ...rec, status: rec.status ?? ('translated' as const) }))
+        .sort((a, b) => b.createdAt - a.createdAt)
+      setRecentProjects(valid.slice(0, 24))
+    } catch {
+      /* ignore IndexedDB errors */
+    } finally {
+      setRecentLoading(false)
+    }
+  }, [])
+
+  React.useEffect(() => {
+    loadRecentProjects()
+  }, [loadRecentProjects])
+
   // Live elapsed timer while translating
   React.useEffect(() => {
     if (!running) return
@@ -203,6 +270,7 @@ export default function TranslateRoute() {
     setAnalysis(null)
     setResult(null)
     setProgressEv(null)
+    setProjectSaved(false)
     setPageRange('')
     setAnalyzing(true)
     try {
@@ -295,11 +363,44 @@ export default function TranslateRoute() {
         onProgress: setProgressEv,
       })
       setResult(res)
+      const outName = getOutputFilename()
+      const outBlob = pdfBlob(res.bytes)
+
+      // Persist translated PDF in IndexedDB library so it appears in Recent Projects & opens in Workspace anytime
+      try {
+        const savedMeta = await addLibraryFile(outBlob, outName, { pageCount: res.pageCount })
+        if (res.textLayerPages.length > 0) {
+          await kvSet(`textlayer:${savedMeta.id}`, res.textLayerPages)
+        }
+        const existing = (await kvGet<TranslatedProjectRecord[]>(RECENT_TRANSLATED_KEY)) ?? []
+        const newRec: TranslatedProjectRecord = {
+          id: `tr-${Date.now()}`,
+          libraryFileId: savedMeta.id,
+          sourceName: file.name,
+          outputName: outName,
+          srcLang,
+          tgtLang,
+          mode,
+          pageCount: res.pageCount,
+          size: res.bytes.byteLength,
+          engine,
+          dpi,
+          pageRange: pageRange.trim() || undefined,
+          status: 'translated',
+          createdAt: Date.now(),
+        }
+        await kvSet(RECENT_TRANSLATED_KEY, [newRec, ...existing].slice(0, 24))
+        setProjectSaved(true)
+        loadRecentProjects()
+      } catch {
+        /* best-effort persistence */
+      }
+
       await addHistory({
         tool: 'translate',
         title: `Translated ${res.pageCount} page(s) (${srcLang.toUpperCase()} → ${tgtLang.toUpperCase()})`,
         inputNames: [file.name],
-        outputNames: [getOutputFilename()],
+        outputNames: [outName],
         outputSize: res.bytes.byteLength,
       })
       toast.success(`Translated ${res.pageCount} page(s) in ${formatDuration(res.elapsedMs)}!`)
@@ -331,6 +432,9 @@ export default function TranslateRoute() {
       const outName = getOutputFilename()
       const blob = pdfBlob(result.bytes)
       const translatedFile = new File([blob], outName, { type: 'application/pdf', lastModified: Date.now() })
+      if (result.textLayerPages.length > 0) {
+        convertedTextLayers.set(translatedFile, result.textLayerPages)
+      }
       await openWorkspaceFile(translatedFile)
       navigate('/workspace')
     } catch (err) {
@@ -339,6 +443,121 @@ export default function TranslateRoute() {
       setOpeningWorkspace(false)
     }
   }
+
+  const handleSaveProject = async () => {
+    if (!file) return
+    setSavingProject(true)
+    try {
+      const isTranslated = Boolean(result)
+      const saveBlob = isTranslated && result ? pdfBlob(result.bytes) : file
+      const saveName = isTranslated ? getOutputFilename() : file.name
+      const pageCount = isTranslated && result ? result.pageCount : (analysis?.pageCount ?? 1)
+      const savedMeta = await addLibraryFile(saveBlob, saveName, { pageCount })
+      const existing = (await kvGet<TranslatedProjectRecord[]>(RECENT_TRANSLATED_KEY)) ?? []
+      const newRec: TranslatedProjectRecord = {
+        id: `tr-${Date.now()}`,
+        libraryFileId: savedMeta.id,
+        sourceName: file.name,
+        outputName: saveName,
+        srcLang,
+        tgtLang,
+        mode,
+        engine,
+        dpi,
+        pageRange: pageRange.trim() || undefined,
+        pageCount,
+        size: saveBlob.size,
+        status: isTranslated ? 'translated' : 'draft',
+        createdAt: Date.now(),
+      }
+      // Replace any duplicate with same outputName + status so list stays tidy
+      const deduped = existing.filter((r) => !(r.outputName === saveName && r.status === newRec.status))
+      await kvSet(RECENT_TRANSLATED_KEY, [newRec, ...deduped].slice(0, 24))
+      setProjectSaved(true)
+      await loadRecentProjects()
+      toast.success(isTranslated ? 'Translated project saved!' : 'Draft project saved to Translate Projects!')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save project')
+    } finally {
+      setSavingProject(false)
+    }
+  }
+
+  const handleOpenRecentInTranslator = async (item: TranslatedProjectRecord) => {
+    setBusyRecentId(item.id)
+    try {
+      const found = await getLibraryFile(item.libraryFileId)
+      if (!found) {
+        toast.error('File no longer available in local storage.')
+        await loadRecentProjects()
+        return
+      }
+      await handleFiles([found.file])
+      // Restore saved project preferences
+      setSrcLang(item.srcLang)
+      setTgtLang(item.tgtLang)
+      setMode(item.mode)
+      if (item.engine) setEngine(item.engine)
+      if (item.dpi) setDpi(item.dpi)
+      if (item.pageRange) setPageRange(item.pageRange)
+    } finally {
+      setBusyRecentId(null)
+    }
+  }
+
+  const handleOpenRecentInWorkspace = async (item: TranslatedProjectRecord) => {
+    setBusyRecentId(item.id)
+    try {
+      const found = await getLibraryFile(item.libraryFileId)
+      if (!found) {
+        toast.error('File no longer available in local storage.')
+        await loadRecentProjects()
+        return
+      }
+      await openWorkspaceFile(found.file, { existingSourceId: item.libraryFileId })
+      navigate('/workspace')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to open in PDF Workspace')
+    } finally {
+      setBusyRecentId(null)
+    }
+  }
+
+  const handleDownloadRecent = async (item: TranslatedProjectRecord) => {
+    setBusyRecentId(item.id)
+    try {
+      const found = await getLibraryFile(item.libraryFileId)
+      if (!found) {
+        toast.error('File no longer available in local storage.')
+        return
+      }
+      downloadBlob(found.file, item.outputName)
+    } finally {
+      setBusyRecentId(null)
+    }
+  }
+
+  const handleDeleteRecent = async (item: TranslatedProjectRecord) => {
+    setBusyRecentId(item.id)
+    try {
+      await deleteLibraryFile(item.libraryFileId)
+      const existing = (await kvGet<TranslatedProjectRecord[]>(RECENT_TRANSLATED_KEY)) ?? []
+      await kvSet(
+        RECENT_TRANSLATED_KEY,
+        existing.filter((r) => r.id !== item.id && r.libraryFileId !== item.libraryFileId),
+      )
+      toast.success(`Removed ${item.outputName}`)
+      await loadRecentProjects()
+    } finally {
+      setBusyRecentId(null)
+    }
+  }
+
+  const filteredRecentItems = React.useMemo(() => {
+    if (recentFilter === 'translated') return recentProjects.filter((i) => i.status === 'translated')
+    if (recentFilter === 'draft') return recentProjects.filter((i) => i.status === 'draft')
+    return recentProjects
+  }, [recentProjects, recentFilter])
 
   const srcMeta =
     srcLang === 'auto'
@@ -373,9 +592,7 @@ export default function TranslateRoute() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">PDF Translator Studio</h1>
-              <Badge variant="secondary" className="gap-1 text-[11px]">
-                <Sparkles className="size-3 text-primary" /> 100% Free & Local
-              </Badge>
+          
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
               Translate full PDFs (5–200+ pages) between English, Bangla (বাংলা), and 8+ languages directly in your browser.
@@ -389,19 +606,39 @@ export default function TranslateRoute() {
             </Link>
           </Button>
           {file && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={running}
-              onClick={() => {
-                setFile(null)
-                setAnalysis(null)
-                setResult(null)
-                setProgressEv(null)
-              }}
-            >
-              <X className="size-3.5" /> Change PDF
-            </Button>
+            <>
+              <Button
+                variant={projectSaved ? 'secondary' : 'outline'}
+                size="sm"
+                disabled={running || savingProject}
+                onClick={handleSaveProject}
+                className="gap-1.5"
+              >
+                {projectSaved ? (
+                  <>
+                    <BookmarkCheck className="size-3.5 text-emerald-500" /> Saved
+                  </>
+                ) : (
+                  <>
+                    <Bookmark className="size-3.5" /> {savingProject ? 'Saving…' : 'Save Project'}
+                  </>
+                )}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={running}
+                onClick={() => {
+                  setFile(null)
+                  setAnalysis(null)
+                  setResult(null)
+                  setProgressEv(null)
+                  setProjectSaved(false)
+                }}
+              >
+                <X className="size-3.5" /> Change PDF
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -452,6 +689,283 @@ export default function TranslateRoute() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Recent Translate Projects ONLY (Box / Table View) */}
+          <Card className="border-border/80">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Clock className="size-4 text-primary" /> Recent Projects
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 rounded-lg border border-border bg-secondary/35 p-0.5">
+                  {(
+                    [
+                      { id: 'all', label: `All (${recentProjects.length})` },
+                      {
+                        id: 'translated',
+                        label: `Translated (${recentProjects.filter((i) => i.status === 'translated').length})`,
+                      },
+                      {
+                        id: 'draft',
+                        label: `Drafts (${recentProjects.filter((i) => i.status === 'draft').length})`,
+                      },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setRecentFilter(tab.id)}
+                      className={cn(
+                        'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                        recentFilter === tab.id
+                          ? 'bg-background text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <Segmented
+                  value={recentView}
+                  onValueChange={(v) => setRecentView(v)}
+                  size="sm"
+                  ariaLabel="Recent projects view mode"
+                  options={[
+                    { value: 'cards', label: <LayoutGrid className="size-3.5" />, title: 'Card Box View' },
+                    { value: 'table', label: <TableProperties className="size-3.5" />, title: 'Table View' },
+                  ]}
+                />
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              {recentLoading ? (
+                <p className="py-6 text-center text-xs text-muted-foreground">Loading translate projects…</p>
+              ) : filteredRecentItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-secondary/15 px-4 py-8 text-center">
+                  <Bookmark className="size-5 text-muted-foreground/70" />
+                  <p className="mt-2 text-sm font-medium">No translate projects yet</p>
+                  <p className="mt-0.5 max-w-md text-xs text-muted-foreground">
+                    Upload a PDF above to translate it, or click <strong>Save Project</strong> to save a draft here for quick access later.
+                  </p>
+                </div>
+              ) : recentView === 'cards' ? (
+                /* Compact Box / Card Grid View */
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {filteredRecentItems.map((item) => {
+                    const busy = busyRecentId === item.id
+                    const isTranslated = item.status === 'translated'
+                    const langLabel = `${item.srcLang.toUpperCase()} → ${item.tgtLang.toUpperCase()}`
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          'group flex flex-col justify-between rounded-xl border p-3.5 transition-all hover:border-primary/45 hover:bg-secondary/20',
+                          isTranslated ? 'border-emerald-500/30 bg-emerald-500/[0.02]' : 'border-border/80 bg-card',
+                        )}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div
+                              className={cn(
+                                'flex size-8 shrink-0 items-center justify-center rounded-lg',
+                                isTranslated
+                                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-primary/10 text-primary',
+                              )}
+                            >
+                              {isTranslated ? <CheckCircle2 className="size-4" /> : <Bookmark className="size-4" />}
+                            </div>
+                            <Badge
+                              className={cn(
+                                'text-[10px]',
+                                isTranslated
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-secondary text-muted-foreground',
+                              )}
+                            >
+                              {isTranslated ? `Translated · ${langLabel}` : `Draft · ${langLabel}`}
+                            </Badge>
+                          </div>
+
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold" title={item.outputName}>
+                              {item.outputName}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {formatBytes(item.size)}
+                              {item.pageCount ? ` · ${item.pageCount}p` : ''}
+                              {` · ${formatRelativeTime(item.createdAt)}`}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex items-center gap-1.5 border-t border-border/60 pt-2.5">
+                          {isTranslated ? (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 flex-1 gap-1 px-2 text-xs"
+                                disabled={busy}
+                                onClick={() => handleOpenRecentInWorkspace(item)}
+                              >
+                                <FileEdit className="size-3 text-primary" /> Workspace
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2 text-xs"
+                                disabled={busy}
+                                onClick={() => handleDownloadRecent(item)}
+                                title="Download PDF"
+                              >
+                                <Download className="size-3" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2 text-xs"
+                                disabled={busy}
+                                onClick={() => handleOpenRecentInTranslator(item)}
+                                title="Open in Translator"
+                              >
+                                <Languages className="size-3" />
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="h-7 flex-1 gap-1 px-2 text-xs"
+                              disabled={busy}
+                              onClick={() => handleOpenRecentInTranslator(item)}
+                            >
+                              <Languages className="size-3 text-primary" /> Resume Translate
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-1.5 text-muted-foreground hover:text-destructive"
+                            disabled={busy}
+                            onClick={() => handleDeleteRecent(item)}
+                            title="Delete project"
+                          >
+                            <Trash2 className="size-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                /* Compact Table View */
+                <div className="overflow-x-auto rounded-xl border border-border/80">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-border/80 bg-secondary/40 text-[11px] font-medium text-muted-foreground">
+                      <tr>
+                        <th className="px-3.5 py-2.5">Project</th>
+                        <th className="px-3 py-2.5">Status</th>
+                        <th className="px-3 py-2.5">Pages / Size</th>
+                        <th className="px-3 py-2.5">Saved</th>
+                        <th className="px-3.5 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {filteredRecentItems.map((item) => {
+                        const busy = busyRecentId === item.id
+                        const isTranslated = item.status === 'translated'
+                        const langLabel = `${item.srcLang.toUpperCase()} → ${item.tgtLang.toUpperCase()}`
+                        return (
+                          <tr key={item.id} className="transition-colors hover:bg-secondary/25">
+                            <td className="max-w-[260px] px-3.5 py-2.5">
+                              <div className="flex items-center gap-2">
+                                {isTranslated ? (
+                                  <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" />
+                                ) : (
+                                  <Bookmark className="size-3.5 shrink-0 text-primary" />
+                                )}
+                                <span className="truncate font-medium" title={item.outputName}>
+                                  {item.outputName}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              {isTranslated ? (
+                                <Badge className="bg-emerald-500/15 text-[10px] text-emerald-600 dark:text-emerald-400">
+                                  Translated · {langLabel}
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-[10px]">
+                                  Saved Draft · {langLabel}
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
+                              {item.pageCount ? `${item.pageCount}p · ` : ''}
+                              {formatBytes(item.size)}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
+                              {formatRelativeTime(item.createdAt)}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant={isTranslated ? 'outline' : 'secondary'}
+                                  className="h-7 gap-1 px-2 text-xs"
+                                  disabled={busy}
+                                  onClick={() => handleOpenRecentInTranslator(item)}
+                                >
+                                  <Languages className="size-3" /> {isTranslated ? 'Translate' : 'Resume'}
+                                </Button>
+                                {isTranslated && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      className="h-7 gap-1 px-2 text-xs"
+                                      disabled={busy}
+                                      onClick={() => handleOpenRecentInWorkspace(item)}
+                                    >
+                                      <FileEdit className="size-3 text-primary" /> Workspace
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 px-2 text-xs"
+                                      disabled={busy}
+                                      onClick={() => handleDownloadRecent(item)}
+                                      title="Download"
+                                    >
+                                      <Download className="size-3" />
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-1.5 text-muted-foreground hover:text-destructive"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteRecent(item)}
+                                  title="Delete"
+                                >
+                                  <Trash2 className="size-3" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       ) : (
         <div className="space-y-5">

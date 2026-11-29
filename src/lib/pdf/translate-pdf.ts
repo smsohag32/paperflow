@@ -1,5 +1,7 @@
+import { rgb, StandardFonts } from '@cantoo/pdf-lib'
 import { loadPdfLib, savePdf } from './pdflib'
 import { closePdf, openPdf } from './pdfjs'
+import type { UnicodeTextSpan } from './convert'
 import { throwIfAborted } from '@/lib/performance/task-queue'
 import { runOcrOnPdf } from '@/lib/ocr/ocr'
 import { bijoyToUnicode, isBijoyFont, looksLikeBijoyText } from './bijoy'
@@ -74,6 +76,8 @@ export interface TranslatePdfResult {
   ocrPages: number
   bijoyConvertedBlocks: number
   elapsedMs: number
+  /** Per-page Unicode selectable text spans (supports Bangla, English & all scripts in Workspace). */
+  textLayerPages: UnicodeTextSpan[][]
 }
 
 /* ────────────── Font & Language Helpers ────────────── */
@@ -724,21 +728,33 @@ function drawAutoFittedBlock(
     ctx.fillRect(bx, by, Math.min(canvasW - bx, availW + pad), renderedH + pad)
   }
 
-  // 5. Draw crisp shaped text with original ink color & weight
+  // 5. Draw crisp shaped text with original ink color & weight, and record selectable spans!
   ctx.fillStyle = textCss
   ctx.textBaseline = 'top'
   ctx.direction = rtl ? 'rtl' : 'ltr'
   ctx.textAlign = rtl ? 'right' : 'left'
   const drawX = rtl ? bx + availW : bx + pad * 0.5
   let drawY = by + pad * 0.35
+  const spans: UnicodeTextSpan[] = []
 
   for (const line of lines) {
     if (drawY + fontPx * 0.5 > canvasH) break
     ctx.fillText(line, drawX, drawY)
+    const measuredW = Math.min(availW, ctx.measureText(line).width)
+    const spanX = rtl ? Math.max(0, (drawX - measuredW) / canvasW) : drawX / canvasW
+    spans.push({
+      text: line,
+      x: spanX,
+      y: drawY / canvasH,
+      w: Math.min(1 - spanX, measuredW / canvasW),
+      h: Math.min(1 - drawY / canvasH, lineHeight / canvasH),
+      fontSize: fontPx / scale,
+    })
     drawY += lineHeight
   }
 
   ctx.restore()
+  return spans
 }
 
 /* ────────────── Preserve-Layout Page Compositor ────────────── */
@@ -749,7 +765,7 @@ async function renderTranslatedPreserveCanvas(
   blocks: PageTextBlock[],
   dpi: number,
   tgtLang: string,
-): Promise<{ canvas: HTMLCanvasElement; origWidth: number; origHeight: number }> {
+): Promise<{ canvas: HTMLCanvasElement; origWidth: number; origHeight: number; textSpans: UnicodeTextSpan[] }> {
   const page = await pdf.getPage(pageIndex + 1)
   const baseVp = page.getViewport({ scale: 1 })
   const scale = dpi / 72
@@ -764,13 +780,53 @@ async function renderTranslatedPreserveCanvas(
 
   await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise
 
+  const textSpans: UnicodeTextSpan[] = []
   for (const block of blocks) {
-    if (shouldSkipTranslation(block.text)) continue
-    if (!block.translatedText || block.translatedText.trim() === block.text.trim()) continue
-    drawAutoFittedBlock(ctx, block, scale, tgtLang, canvas.width, canvas.height, blocks)
+    const finalText = (block.translatedText ?? block.text).trim()
+    if (!finalText) continue
+    const wasTranslated =
+      !shouldSkipTranslation(block.text) &&
+      Boolean(block.translatedText) &&
+      block.translatedText!.trim() !== block.text.trim()
+
+    if (wasTranslated) {
+      const drawn = drawAutoFittedBlock(ctx, block, scale, tgtLang, canvas.width, canvas.height, blocks)
+      if (drawn?.length) textSpans.push(...drawn)
+    } else {
+      // Preserve untouched blocks (e.g. already-Bangla text or numbers) in the selectable text layer too!
+      textSpans.push({
+        text: finalText,
+        x: Math.max(0, block.x / baseVp.width),
+        y: Math.max(0, block.y / baseVp.height),
+        w: Math.min(1, block.width / baseVp.width),
+        h: Math.min(1, block.height / baseVp.height),
+        fontSize: block.fontSize,
+      })
+    }
   }
 
-  return { canvas, origWidth: baseVp.width, origHeight: baseVp.height }
+  return { canvas, origWidth: baseVp.width, origHeight: baseVp.height, textSpans }
+}
+
+/** Overlay invisible WinAnsi text layer on a pdf-lib page for external PDF readers (Chrome/Edge/Adobe). */
+function overlayInvisiblePdfText(
+  outPage: ReturnType<Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfLib>>['PDFDocument']['create']>>['addPage']>,
+  spans: UnicodeTextSpan[],
+  font: Awaited<ReturnType<Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfLib>>['PDFDocument']['create']>>['embedFont']>>,
+) {
+  const { width: pw, height: ph } = outPage.getSize()
+  for (const s of spans) {
+    const safe = s.text.replace(/[^\x20-\x7e\xa0-\xff]/g, '').trim()
+    if (!safe) continue
+    const size = Math.max(5, Math.min(40, s.fontSize || 10))
+    const x = Math.max(0, s.x * pw)
+    const y = Math.max(2, ph - (s.y + s.h) * ph)
+    try {
+      outPage.drawText(safe, { x, y, size, font, color: rgb(0, 0, 0), opacity: 0.001 })
+    } catch {
+      /* ignore non-encodable glyphs */
+    }
+  }
 }
 
 /* ────────────── Clean Reading / Bilingual Reflow Page Renderer ────────────── */
@@ -779,7 +835,8 @@ async function renderReflowPagesToPdf(
   doc: Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfLib>>['PDFDocument']['create']>>,
   pageEntries: { pageNumber: number; blocks: PageTextBlock[] }[],
   opts: { mode: 'clean' | 'bilingual'; srcLang: string; tgtLang: string; dpi: number },
-) {
+  invisibleFont: Awaited<ReturnType<Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfLib>>['PDFDocument']['create']>>['embedFont']>>,
+): Promise<UnicodeTextSpan[][]> {
   // Standard A4 in points: 595.28 x 841.89
   const pw = 595.28
   const ph = 841.89
@@ -800,11 +857,14 @@ async function renderReflowPagesToPdf(
   let ctx = canvas.getContext('2d')!
   let cursorY = margin
   let outPageNum = 1
+  const textLayerPages: UnicodeTextSpan[][] = []
+  let curSpans: UnicodeTextSpan[] = []
 
   const initPage = () => {
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, cw, ch)
     cursorY = margin
+    curSpans = []
   }
 
   const flushPage = async () => {
@@ -823,6 +883,8 @@ async function renderReflowPagesToPdf(
     const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()))
     const pdfPage = doc.addPage([pw, ph])
     pdfPage.drawImage(img, { x: 0, y: 0, width: pw, height: ph })
+    overlayInvisiblePdfText(pdfPage, curSpans, invisibleFont)
+    textLayerPages.push(curSpans)
     outPageNum++
     initPage()
   }
@@ -879,6 +941,9 @@ async function renderReflowPagesToPdf(
             ctx.textAlign = tgtRtl ? 'right' : 'left'
           }
           ctx.fillText(ln, tx, cursorY)
+          const w = Math.min(contentW, ctx.measureText(ln).width)
+          const sx = tgtRtl ? Math.max(0, (tx - w) / cw) : tx / cw
+          curSpans.push({ text: ln, x: sx, y: cursorY / ch, w: w / cw, h: lineH / ch, fontSize: bodyPt })
           cursorY += lineH
         }
         ctx.restore()
@@ -913,6 +978,8 @@ async function renderReflowPagesToPdf(
         let ly = cursorY
         for (const ln of origLines) {
           ctx.fillText(ln, leftX, ly)
+          const w = Math.min(colW, ctx.measureText(ln).width)
+          curSpans.push({ text: ln, x: leftX / cw, y: ly / ch, w: w / cw, h: lineH / ch, fontSize: bodyPt * 0.92 })
           ly += lineH
         }
 
@@ -925,6 +992,9 @@ async function renderReflowPagesToPdf(
         const rDrawX = tgtRtl ? rightX + colW : rightX
         for (const ln of transLines) {
           ctx.fillText(ln, rDrawX, ry)
+          const w = Math.min(colW, ctx.measureText(ln).width)
+          const sx = tgtRtl ? Math.max(0, (rDrawX - w) / cw) : rDrawX / cw
+          curSpans.push({ text: ln, x: sx, y: ry / ch, w: w / cw, h: lineH / ch, fontSize: bodyPt * 0.94 })
           ry += lineH
         }
         ctx.restore()
@@ -944,6 +1014,7 @@ async function renderReflowPagesToPdf(
   canvas.height = 0
   canvas = null as unknown as HTMLCanvasElement
   ctx = null as unknown as CanvasRenderingContext2D
+  return textLayerPages
 }
 
 /* ────────────── Instant Single-Page Live Preview ────────────── */
@@ -1085,7 +1156,9 @@ export async function translatePdfDocument(file: File, opts: TranslatePdfOptions
 
     const { PDFDocument } = await loadPdfLib()
     const outDoc = await PDFDocument.create()
+    const invisibleFont = await outDoc.embedFont(StandardFonts.Helvetica)
     const reflowEntries: { pageNumber: number; blocks: PageTextBlock[] }[] = []
+    let textLayerPages: UnicodeTextSpan[][] = []
 
     // Streaming page-by-page pipeline so 100-page PDFs never blow up browser RAM!
     for (let i = 0; i < totalPages; i++) {
@@ -1149,7 +1222,7 @@ export async function translatePdfDocument(file: File, opts: TranslatePdfOptions
           translatedBlocks: session.translatedCount,
         })
 
-        const { canvas, origWidth, origHeight } = await renderTranslatedPreserveCanvas(
+        const { canvas, origWidth, origHeight, textSpans } = await renderTranslatedPreserveCanvas(
           pdf,
           pIdx,
           blocks,
@@ -1166,6 +1239,8 @@ export async function translatePdfDocument(file: File, opts: TranslatePdfOptions
         const jpgImg = await outDoc.embedJpg(new Uint8Array(await jpegBlob.arrayBuffer()))
         const outPage = outDoc.addPage([origWidth, origHeight])
         outPage.drawImage(jpgImg, { x: 0, y: 0, width: origWidth, height: origHeight })
+        overlayInvisiblePdfText(outPage, textSpans, invisibleFont)
+        textLayerPages.push(textSpans)
       } else {
         reflowEntries.push({ pageNumber: pIdx + 1, blocks })
       }
@@ -1181,12 +1256,17 @@ export async function translatePdfDocument(file: File, opts: TranslatePdfOptions
         cacheHits: session.cacheHits,
         translatedBlocks: session.translatedCount,
       })
-      await renderReflowPagesToPdf(outDoc, reflowEntries, {
-        mode: opts.mode,
-        srcLang: opts.srcLang,
-        tgtLang: opts.tgtLang,
-        dpi,
-      })
+      textLayerPages = await renderReflowPagesToPdf(
+        outDoc,
+        reflowEntries,
+        {
+          mode: opts.mode,
+          srcLang: opts.srcLang,
+          tgtLang: opts.tgtLang,
+          dpi,
+        },
+        invisibleFont,
+      )
     }
 
     opts.onProgress?.({
@@ -1222,6 +1302,7 @@ export async function translatePdfDocument(file: File, opts: TranslatePdfOptions
       ocrPages,
       bijoyConvertedBlocks,
       elapsedMs: Math.round(performance.now() - startedAt),
+      textLayerPages,
     }
   } finally {
     session.dispose()
