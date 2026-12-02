@@ -27,6 +27,8 @@ export default defineConfig({
           if (id.includes('@huggingface') || id.includes('onnxruntime')) return 'ai'
           if (id.includes('tesseract')) return 'ocr'
           if (id.includes('mammoth')) return 'mammoth'
+          if (id.includes('@codemirror') || id.includes('codemirror-lang-latex') || id.includes('@lezer')) return 'codemirror'
+          if (id.includes('yjs') || id.includes('y-codemirror') || id.includes('lib0')) return 'collab'
           if (id.includes('@dnd-kit')) return 'dnd'
           if (/node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/.test(id)) return 'react'
           if (id.includes('radix-ui') || id.includes('@radix-ui')) return 'radix'

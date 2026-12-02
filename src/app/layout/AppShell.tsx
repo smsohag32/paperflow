@@ -5,6 +5,7 @@ import {
   Grid2x2,
   FileEdit,
   FileCode2,
+  Sigma,
   Combine,
   Scissors,
   Minimize2,
@@ -70,6 +71,7 @@ const NAV_PRIMARY = [
 
 const NAV_FEATURES = [
   { to: '/workspace', label: 'PDF Workspace', icon: FileEdit },
+  { to: '/latex', label: 'LaTeX Studio', icon: Sigma },
   { to: '/templates', label: 'Document Templates', icon: FileBadge2 },
   { to: '/markdown', label: 'Markdown Viewer', icon: FileCode2 },
   { to: '/merge', label: 'Merge PDF', icon: Combine },

@@ -1,5 +1,13 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { LibraryFile, ProcessingHistoryEntry } from '@/types/common'
+import type {
+  LatexAuditEvent,
+  LatexCommentThread,
+  LatexFileNode,
+  LatexProject,
+  LatexSnapshot,
+  LatexTrackedChange,
+} from '@/types/latex'
 
 /**
  * Single IndexedDB database for all large/binary local data.
@@ -15,6 +23,12 @@ export interface PaperflowDB extends DBSchema {
   outputs: { key: string; value: StoredOutput }
   history: { key: number; value: ProcessingHistoryEntry }
   kv: { key: string; value: unknown }
+  latexProjects: { key: string; value: LatexProject; indexes: { byUpdated: number } }
+  latexFiles: { key: string; value: LatexFileNode; indexes: { byProject: string } }
+  latexSnapshots: { key: string; value: LatexSnapshot; indexes: { byProject: string } }
+  latexComments: { key: string; value: LatexCommentThread; indexes: { byProject: string } }
+  latexChanges: { key: string; value: LatexTrackedChange; indexes: { byProject: string } }
+  latexAudit: { key: string; value: LatexAuditEvent; indexes: { byProject: string } }
 }
 
 export interface StoredProject {
@@ -46,24 +60,52 @@ export interface StoredOutput {
 }
 
 const DB_NAME = 'paperflow'
-const DB_VERSION = 1
+const DB_VERSION = 2
 let dbPromise: Promise<IDBPDatabase<PaperflowDB>> | null = null
 
 export function getDB() {
   if (!dbPromise) {
     dbPromise = openDB<PaperflowDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        const files = db.createObjectStore('files', { keyPath: 'id' })
-        files.createIndex('byOpened', 'lastOpenedAt')
-        db.createObjectStore('blobs')
-        db.createObjectStore('previews')
-        const projects = db.createObjectStore('projects', { keyPath: 'id' })
-        projects.createIndex('byUpdated', 'updatedAt')
-        db.createObjectStore('assets')
-        db.createObjectStore('signatures', { keyPath: 'id' })
-        db.createObjectStore('outputs', { keyPath: 'id' })
-        db.createObjectStore('history', { keyPath: 'id', autoIncrement: true })
-        db.createObjectStore('kv')
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1) {
+          const files = db.createObjectStore('files', { keyPath: 'id' })
+          files.createIndex('byOpened', 'lastOpenedAt')
+          db.createObjectStore('blobs')
+          db.createObjectStore('previews')
+          const projects = db.createObjectStore('projects', { keyPath: 'id' })
+          projects.createIndex('byUpdated', 'updatedAt')
+          db.createObjectStore('assets')
+          db.createObjectStore('signatures', { keyPath: 'id' })
+          db.createObjectStore('outputs', { keyPath: 'id' })
+          db.createObjectStore('history', { keyPath: 'id', autoIncrement: true })
+          db.createObjectStore('kv')
+        }
+        if (oldVersion < 2) {
+          if (!db.objectStoreNames.contains('latexProjects')) {
+            const lp = db.createObjectStore('latexProjects', { keyPath: 'id' })
+            lp.createIndex('byUpdated', 'updatedAt')
+          }
+          if (!db.objectStoreNames.contains('latexFiles')) {
+            const lf = db.createObjectStore('latexFiles', { keyPath: 'id' })
+            lf.createIndex('byProject', 'projectId')
+          }
+          if (!db.objectStoreNames.contains('latexSnapshots')) {
+            const ls = db.createObjectStore('latexSnapshots', { keyPath: 'id' })
+            ls.createIndex('byProject', 'projectId')
+          }
+          if (!db.objectStoreNames.contains('latexComments')) {
+            const lc = db.createObjectStore('latexComments', { keyPath: 'id' })
+            lc.createIndex('byProject', 'projectId')
+          }
+          if (!db.objectStoreNames.contains('latexChanges')) {
+            const lch = db.createObjectStore('latexChanges', { keyPath: 'id' })
+            lch.createIndex('byProject', 'projectId')
+          }
+          if (!db.objectStoreNames.contains('latexAudit')) {
+            const la = db.createObjectStore('latexAudit', { keyPath: 'id' })
+            la.createIndex('byProject', 'projectId')
+          }
+        }
       },
       blocked() {
         console.warn('[paperflow] database upgrade blocked by another tab')

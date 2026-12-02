@@ -20,6 +20,7 @@ const ModelsRoute = React.lazy(() => import('@/routes/ModelsRoute'))
 const ProtectRoute = React.lazy(() => import('@/routes/ProtectRoute'))
 const ExtractRoute = React.lazy(() => import('@/routes/ExtractRoute'))
 const MarkdownRoute = React.lazy(() => import('@/routes/MarkdownRoute'))
+const LatexRoute = React.lazy(() => import('@/routes/LatexRoute'))
 const CompareRoute = React.lazy(() => import('@/routes/CompareRoute'))
 const TemplatesRoute = React.lazy(() => import('@/routes/TemplatesRoute'))
 const MediaRoute = React.lazy(() => import('@/routes/MediaRoute'))
@@ -69,6 +70,7 @@ export const router = createBrowserRouter([
       { path: 'protect', element: wrap(ProtectRoute) },
       { path: 'extract', element: wrap(ExtractRoute) },
       { path: 'markdown', element: wrap(MarkdownRoute) },
+      { path: 'latex', element: wrap(LatexRoute) },
       { path: 'compare', element: wrap(CompareRoute) },
       { path: 'templates', element: wrap(TemplatesRoute) },
       { path: 'media', element: wrap(MediaRoute) },

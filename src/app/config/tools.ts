@@ -17,6 +17,7 @@ import {
   Images,
   Languages,
   HardDrive,
+  Sigma,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -57,6 +58,19 @@ export const TOOLS: ToolDef[] = [
     category: 'edit',
     keywords: ['invoice', 'resume', 'cv', 'certificate', 'letterhead', 'bill', 'template', 'builder', 'creator'],
     quick: true,
+  },
+  {
+    id: 'latex',
+    name: 'LaTeX Studio (Overleaf)',
+    shortName: 'LaTeX Studio',
+    description:
+      'Enterprise Overleaf-grade LaTeX IDE with Code/Visual modes, live PDF & SyncTeX, Track Changes, Version History, GitHub/Zotero sync, and AI Error Assist.',
+    route: '/latex',
+    icon: Sigma,
+    category: 'edit',
+    keywords: ['latex', 'overleaf', 'tex', 'pdflatex', 'xelatex', 'bibtex', 'cv', 'paper', 'thesis', 'synctex', 'ieee'],
+    quick: true,
+    ai: true,
   },
   {
     id: 'markdown',
