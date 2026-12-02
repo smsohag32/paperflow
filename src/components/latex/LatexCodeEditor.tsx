@@ -1,7 +1,9 @@
 import * as React from 'react'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
   EditorView,
+  Decoration,
+  type DecorationSet,
   keymap,
   lineNumbers,
   highlightActiveLine,
@@ -35,10 +37,35 @@ import * as Y from 'yjs'
 import { yCollab } from 'y-codemirror.next'
 import type { BibEntry, LatexDiagnostic } from '@/types/latex'
 
+const setSyncFlashEffect = StateEffect.define<{ from: number; to: number; lineFrom: number } | null>()
+
+const syncFlashField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(decos, tr) {
+    decos = decos.map(tr.changes)
+    for (const eff of tr.effects) {
+      if (eff.is(setSyncFlashEffect)) {
+        if (!eff.value) return Decoration.none
+        const { from, to, lineFrom } = eff.value
+        const items = [Decoration.line({ class: 'cm-synctex-line-flash' }).range(lineFrom)]
+        if (to > from) {
+          items.push(Decoration.mark({ class: 'cm-synctex-text-flash' }).range(from, to))
+        }
+        return Decoration.set(items, true)
+      }
+    }
+    return decos
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
+
 export interface LatexEditorHandle {
   insertText: (text: string) => void
   wrapSelection: (before: string, after: string, placeholder?: string) => void
   jumpToLine: (line: number) => void
+  highlightAndReveal: (line: number, matchedText?: string) => void
   getSelection: () => { text: string; from: number; to: number; line: number }
   getCurrentLine: () => number
   undo: () => void
@@ -270,8 +297,19 @@ export const LatexCodeEditor = React.forwardRef<LatexEditorHandle, LatexCodeEdit
             '&': { height: '100%', fontSize: `${fontSize}px`, fontFamily: 'var(--font-mono)' },
             '.cm-scroller': { overflow: 'auto', lineHeight: '1.6' },
             '.cm-content': { padding: '12px 0' },
+            '.cm-synctex-line-flash': {
+              backgroundColor: 'rgba(16, 185, 129, 0.16) !important',
+              boxShadow: 'inset 3px 0 0 #10b981',
+              transition: 'background-color 0.4s ease',
+            },
+            '.cm-synctex-text-flash': {
+              backgroundColor: 'rgba(250, 204, 21, 0.38)',
+              borderRadius: '3px',
+              boxShadow: '0 0 0 1px rgba(234, 179, 8, 0.75)',
+            },
           }),
         ),
+        syncFlashField,
         readOnlyComp.of(EditorState.readOnly.of(readOnly)),
         EditorView.updateListener.of((update) => {
           if (update.selectionSet) {
@@ -386,6 +424,73 @@ export const LatexCodeEditor = React.forwardRef<LatexEditorHandle, LatexCodeEdit
         effects: EditorView.scrollIntoView(info.from, { y: 'center' }),
       })
       view.focus()
+    },
+    highlightAndReveal(line: number, matchedText?: string) {
+      const view = viewRef.current
+      if (!view) return
+      const doc = view.state.doc
+      const safeLine = Math.min(Math.max(1, line), doc.lines)
+      let targetLineInfo = doc.line(safeLine)
+      let matchFrom = targetLineInfo.from
+      let matchTo = targetLineInfo.to
+
+      const query = matchedText?.replace(/\s+/g, ' ').trim()
+      if (query && query.length >= 2) {
+        // Search near the SyncTeX line first, then fall back to full document
+        const fullText = doc.toString()
+        const lowerFull = fullText.toLowerCase()
+        const words = query.split(' ').filter((w) => w.length >= 2)
+        const candidates = [query.toLowerCase(), words.slice(0, 4).join(' ').toLowerCase(), words[0]?.toLowerCase()].filter(
+          (c): c is string => Boolean(c && c.length >= 2),
+        )
+
+        const winStartLine = Math.max(1, safeLine - 18)
+        const winEndLine = Math.min(doc.lines, safeLine + 18)
+        const winFrom = doc.line(winStartLine).from
+        const winTo = doc.line(winEndLine).to
+        const lowerWin = lowerFull.slice(winFrom, winTo)
+
+        let foundIdx = -1
+        let foundLen = 0
+        for (const cand of candidates) {
+          const inWin = lowerWin.indexOf(cand)
+          if (inWin >= 0) {
+            foundIdx = winFrom + inWin
+            foundLen = cand.length
+            break
+          }
+        }
+        if (foundIdx < 0) {
+          for (const cand of candidates) {
+            const globalIdx = lowerFull.indexOf(cand)
+            if (globalIdx >= 0) {
+              foundIdx = globalIdx
+              foundLen = cand.length
+              break
+            }
+          }
+        }
+        if (foundIdx >= 0) {
+          matchFrom = foundIdx
+          matchTo = Math.min(doc.length, foundIdx + foundLen)
+          targetLineInfo = doc.lineAt(matchFrom)
+        }
+      }
+
+      view.dispatch({
+        selection: { anchor: matchFrom, head: matchTo },
+        effects: [
+          EditorView.scrollIntoView(matchFrom, { y: 'center' }),
+          setSyncFlashEffect.of({ from: matchFrom, to: matchTo, lineFrom: targetLineInfo.from }),
+        ],
+      })
+      view.focus()
+
+      window.setTimeout(() => {
+        if (viewRef.current === view) {
+          view.dispatch({ effects: setSyncFlashEffect.of(null) })
+        }
+      }, 2400)
     },
     getSelection() {
       const view = viewRef.current

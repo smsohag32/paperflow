@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { diffLines } from 'diff'
+import katex from 'katex'
 import {
   FileText,
   History,
@@ -12,9 +13,21 @@ import {
   Table2,
   Plus,
   Trash2,
+  Sigma,
+  ClipboardPaste,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/misc'
@@ -217,20 +230,61 @@ export function TableBuilderModal({
   onOpenChange: (v: boolean) => void
   onInsert: (latexTable: string) => void
 }) {
+  const [mode, setMode] = React.useState<'grid' | 'csv'>('grid')
   const [rows, setRows] = React.useState(3)
   const [cols, setCols] = React.useState(3)
   const [caption, setCaption] = React.useState('Comparison Results')
   const [booktabs, setBooktabs] = React.useState(true)
+  const [csvText, setCsvText] = React.useState(
+    'Model,Accuracy (%),Latency (ms)\nBaseline,88.4,142\nPaperFlow Local,95.2,34',
+  )
+
+  const escapeCell = (s: string) =>
+    s
+      .trim()
+      .replace(/\\/g, '\\textbackslash{}')
+      .replace(/([&%$#_{}])/g, '\\$1')
 
   const buildTex = () => {
+    const top = booktabs ? '\\toprule' : '\\hline'
+    const mid = booktabs ? '\\midrule' : '\\hline'
+    const bot = booktabs ? '\\bottomrule' : '\\hline'
+
+    if (mode === 'csv') {
+      const parsedRows = csvText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const sep = line.includes('\t') ? '\t' : ','
+          return line.split(sep).map(escapeCell)
+        })
+      const colCount = Math.max(1, ...parsedRows.map((r) => r.length))
+      const align = 'l' + 'c'.repeat(Math.max(0, colCount - 1))
+      const header = (parsedRows[0] || ['Col 1']).join(' & ') + ' \\\\'
+      const body = parsedRows
+        .slice(1)
+        .map((r) => r.join(' & ') + ' \\\\')
+        .join('\n')
+      return `\\begin{table}[h]
+\\centering
+\\caption{${caption || 'Imported Table'}}
+\\label{tab:${(caption || 'table').toLowerCase().replace(/[^a-z0-9]+/g, '_')}}
+\\begin{tabular}{${align}}
+${top}
+${header}
+${mid}
+${body || 'Data & Value \\\\'}
+${bot}
+\\end{tabular}
+\\end{table}`
+    }
+
     const align = 'l' + 'c'.repeat(Math.max(0, cols - 1))
     const header = Array.from({ length: cols }, (_, c) => `Col ${c + 1}`).join(' & ') + ' \\\\'
     const body = Array.from({ length: Math.max(1, rows - 1) }, (_, r) =>
       Array.from({ length: cols }, (_, c) => `R${r + 1}C${c + 1}`).join(' & ') + ' \\\\',
     ).join('\n')
-    const top = booktabs ? '\\toprule' : '\\hline'
-    const mid = booktabs ? '\\midrule' : '\\hline'
-    const bot = booktabs ? '\\bottomrule' : '\\hline'
     return `\\begin{table}[h]
 \\centering
 \\caption{${caption || 'Table'}}
@@ -247,24 +301,62 @@ ${bot}
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Table2 className="h-4 w-4 text-primary" /> Insert LaTeX Table
           </DialogTitle>
-          <DialogDescription>Generate a clean publication-grade table environment.</DialogDescription>
+          <DialogDescription>
+            Generate a clean grid or paste directly from Excel / Google Sheets / CSV.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-1 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block font-medium">Rows</label>
-              <Input type="number" min={2} max={12} value={rows} onChange={(e) => setRows(Number(e.target.value) || 2)} />
-            </div>
-            <div>
-              <label className="mb-1 block font-medium">Columns</label>
-              <Input type="number" min={1} max={8} value={cols} onChange={(e) => setCols(Number(e.target.value) || 2)} />
-            </div>
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode('grid')}
+              className={cn(
+                'rounded-md px-3 py-1 font-medium transition-colors',
+                mode === 'grid' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              Grid Size
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('csv')}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors',
+                mode === 'csv' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <ClipboardPaste className="h-3 w-3" /> Paste CSV / Excel
+            </button>
           </div>
+
+          {mode === 'grid' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block font-medium">Rows</label>
+                <Input type="number" min={2} max={12} value={rows} onChange={(e) => setRows(Number(e.target.value) || 2)} />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Columns</label>
+                <Input type="number" min={1} max={8} value={cols} onChange={(e) => setCols(Number(e.target.value) || 2)} />
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="mb-1 block font-medium">Paste CSV or Tab-Separated (Excel/Sheets) Data</label>
+              <textarea
+                value={csvText}
+                onChange={(e) => setCsvText(e.target.value)}
+                rows={4}
+                className="w-full rounded-lg border border-input bg-background p-2 font-mono text-[11px] focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          )}
+
           <div>
             <label className="mb-1 block font-medium">Caption</label>
             <Input value={caption} onChange={(e) => setCaption(e.target.value)} />
@@ -295,6 +387,133 @@ ${bot}
   )
 }
 
+/* ───────────────────────── 3b. Interactive Live Math Studio Modal ───────────────────────── */
+
+const MATH_PRESETS: { label: string; snippet: string }[] = [
+  { label: 'Fraction', snippet: '\\frac{a}{b}' },
+  { label: 'Integral', snippet: '\\int_{0}^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}' },
+  { label: 'Summation', snippet: '\\sum_{i=1}^{n} x_i^2' },
+  { label: 'Matrix', snippet: '\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}' },
+  { label: 'Cases', snippet: 'f(x) = \\begin{cases} x^2 & x \\ge 0 \\\\ -x & x < 0 \\end{cases}' },
+  { label: 'Limit', snippet: '\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1' },
+  { label: 'Attention', snippet: '\\mathrm{Attention}(Q,K,V) = \\mathrm{softmax}\\!\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V' },
+  { label: 'Partial', snippet: '\\frac{\\partial L}{\\partial \\theta}' },
+]
+
+export function MathStudioModal({
+  open,
+  onOpenChange,
+  onInsert,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  onInsert: (tex: string) => void
+}) {
+  const [expr, setExpr] = React.useState('\\sum_{i=1}^{n} \\alpha_i x_i = \\frac{1}{\\sqrt{2\\pi}} \\int_{-\\infty}^{\\infty} e^{-t^2/2}\\,dt')
+  const [displayMode, setDisplayMode] = React.useState<'equation' | 'inline'>('equation')
+
+  const renderedHtml = React.useMemo(() => {
+    try {
+      return katex.renderToString(expr || '\\text{Type LaTeX math below…}', {
+        displayMode: displayMode === 'equation',
+        throwOnError: false,
+        strict: false,
+      })
+    } catch {
+      return expr
+    }
+  }, [expr, displayMode])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Sigma className="h-4 w-4 text-primary" /> Interactive Math Equation Studio (Live KaTeX)
+          </DialogTitle>
+          <DialogDescription>
+            Build or test LaTeX equations with instant live preview, then insert directly into your document.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 py-1">
+          {/* Live KaTeX Preview Box */}
+          <div className="flex min-h-[88px] items-center justify-center overflow-x-auto rounded-xl border border-border bg-muted/30 p-4 text-lg">
+            <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+          </div>
+
+          {/* Quick Clickable Building Blocks */}
+          <div className="flex flex-wrap gap-1.5">
+            {MATH_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => setExpr((prev) => (prev ? `${prev} + ${p.snippet}` : p.snippet))}
+                className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium hover:border-primary hover:text-primary"
+              >
+                + {p.label}
+              </button>
+            ))}
+          </div>
+
+          <textarea
+            value={expr}
+            onChange={(e) => setExpr(e.target.value)}
+            rows={3}
+            placeholder="Write LaTeX math expression…"
+            className="w-full rounded-lg border border-input bg-background p-2.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setDisplayMode('equation')}
+                className={cn(
+                  'rounded-md px-2.5 py-1 font-medium',
+                  displayMode === 'equation' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
+                )}
+              >
+                Numbered Equation
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisplayMode('inline')}
+                className={cn(
+                  'rounded-md px-2.5 py-1 font-medium',
+                  displayMode === 'inline' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
+                )}
+              >
+                Inline ($...$)
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setExpr('')}>
+                Clear
+              </Button>
+              <Button
+                size="sm"
+                disabled={!expr.trim()}
+                onClick={() => {
+                  const wrapped =
+                    displayMode === 'inline'
+                      ? `$${expr.trim()}$`
+                      : `\n\\begin{equation}\n${expr.trim()}\n\\end{equation}\n`
+                  onInsert(wrapped)
+                  onOpenChange(false)
+                }}
+              >
+                Insert Equation
+              </Button>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /* ───────────────────────── 4. Version History & Visual Diff Modal ───────────────────────── */
 
 export function VersionHistoryModal({
@@ -318,6 +537,7 @@ export function VersionHistoryModal({
 }) {
   const [selectedId, setSelectedId] = React.useState<string | null>(snapshots[0]?.id ?? null)
   const [newLabel, setNewLabel] = React.useState('')
+  const [renamingSnap, setRenamingSnap] = React.useState<LatexSnapshot | null>(null)
 
   React.useEffect(() => {
     if (open && snapshots.length > 0 && !snapshots.some((s) => s.id === selectedId)) {
@@ -406,10 +626,7 @@ export function VersionHistoryModal({
                       size="sm"
                       variant="outline"
                       className="h-7 text-xs"
-                      onClick={() => {
-                        const lbl = window.prompt('Version label:', selected.label || '')
-                        if (lbl !== null) onLabelSnapshot(selected, lbl)
-                      }}
+                      onClick={() => setRenamingSnap(selected)}
                     >
                       <Tag className="mr-1 h-3 w-3" /> Rename Label
                     </Button>
@@ -448,6 +665,20 @@ export function VersionHistoryModal({
           </div>
         </div>
       </DialogContent>
+
+      <TextPromptDialog
+        open={Boolean(renamingSnap)}
+        onOpenChange={(v) => !v && setRenamingSnap(null)}
+        title="Rename Version Label"
+        description="Give this snapshot a clear milestone name."
+        placeholder="e.g. Submitted v1"
+        initialValue={renamingSnap?.label || ''}
+        confirmLabel="Save Label"
+        onConfirm={(val) => {
+          if (renamingSnap) onLabelSnapshot(renamingSnap, val)
+          setRenamingSnap(null)
+        }}
+      />
     </Dialog>
   )
 }
@@ -605,6 +836,108 @@ export function ShareCollabModal({
               </div>
             </div>
           ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ───────────────────────── 6. Shared shadcn Confirm & Prompt Dialogs ───────────────────────── */
+
+export function ConfirmActionDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel = 'Delete',
+  destructive = true,
+  onConfirm,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  title: string
+  description: string
+  confirmLabel?: string
+  destructive?: boolean
+  onConfirm: () => void
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction destructive={destructive} onClick={onConfirm}>
+            {confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+export function TextPromptDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  placeholder,
+  initialValue = '',
+  confirmLabel = 'Confirm',
+  onConfirm,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  title: string
+  description?: string
+  placeholder?: string
+  initialValue?: string
+  confirmLabel?: string
+  onConfirm: (value: string) => void
+}) {
+  const [val, setVal] = React.useState(initialValue)
+  React.useEffect(() => {
+    if (open) setVal(initialValue)
+  }, [open, initialValue])
+
+  const submit = () => {
+    const trimmed = val.trim()
+    if (!trimmed) return
+    onConfirm(trimmed)
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <div className="space-y-4 pt-1">
+          <Input
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            placeholder={placeholder}
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                submit()
+              }
+            }}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={!val.trim()}>
+              {confirmLabel}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

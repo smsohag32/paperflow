@@ -150,6 +150,7 @@ export async function runLatexCopilot(
   prompt: string,
   selectedCode: string,
   settings: LatexProjectSettings,
+  fullDocument = '',
 ): Promise<string> {
   if (settings.aiPolicy === 'disabled') {
     throw new Error('AI Copilot is disabled by workspace AI Policy (Project Settings → AI Policy).')
@@ -159,7 +160,9 @@ export async function runLatexCopilot(
     'You are PaperFlow Overleaf AI Copilot. Return clean, compilable LaTeX code or concise academic writing improvements.'
   const user = selectedCode
     ? `Task: ${prompt}\n\nSelected LaTeX:\n${selectedCode}`
-    : `Task: ${prompt}`
+    : fullDocument && prompt.toLowerCase().includes('abstract')
+      ? `Task: ${prompt}\n\nDocument excerpt:\n${fullDocument.slice(0, 2200)}`
+      : `Task: ${prompt}`
 
   if (settings.aiPolicy === 'endpoint' && settings.aiEndpointUrl) {
     return callEndpoint(settings, system, user)
@@ -177,8 +180,31 @@ export async function runLatexCopilot(
     )
   }
 
-  // Instant built-in LaTeX code generator fallback for common prompts so it works immediately offline!
+  // Instant built-in smart LaTeX helpers so every action works immediately offline!
   const lower = prompt.toLowerCase()
+  if (lower.includes('abstract')) {
+    const sections = Array.from(fullDocument.matchAll(/\\section\*?\{([^}]+)\}/g)).map((m) => m[1])
+    const title = fullDocument.match(/\\title\{([^}]+)\}/)?.[1] || 'this work'
+    const topics = sections.length > 0 ? sections.slice(0, 4).join(', ') : 'methodology, analysis, and key findings'
+    return `\\begin{abstract}\nThis paper investigates ${title}, addressing core challenges across ${topics}. We present a structured formulation, evaluate our approach against baseline methods, and demonstrate measurable improvements in reliability and clarity.\n\\end{abstract}`
+  }
+  if (lower.includes('grammar') || lower.includes('fix')) {
+    if (selectedCode) {
+      return selectedCode
+        .replace(/(?<!\\)&/g, '\\&')
+        .replace(/(?<!\\)%/g, '\\%')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+    }
+    return '% Select text in the editor first to auto-fix unescaped LaTeX characters (&, %) and spacing.'
+  }
+  if (lower.includes('explain')) {
+    if (selectedCode) {
+      const cmds = Array.from(new Set(selectedCode.match(/\\[a-zA-Z]+/g) || [])).slice(0, 8)
+      return `Explanation of selection:\n- Length: ${selectedCode.length} chars\n- LaTeX commands used: ${cmds.join(', ') || 'plain text'}\n- Tip: Load Qwen2.5 in Offline Models (/models) or connect Ollama in Settings for deep semantic math explanations.`
+    }
+    return 'Select any equation or LaTeX block in the editor and click Explain again.'
+  }
   if (lower.includes('table')) {
     return `\\begin{table}[h]\n\\centering\n\\caption{Summary Results}\n\\label{tab:summary}\n\\begin{tabular}{lcc}\n\\toprule\nMethod & Accuracy (\\%) & Latency (ms) \\\\\n\\midrule\nBaseline & 88.4 & 142 \\\\\nProposed & \\textbf{94.7} & \\textbf{38} \\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}`
   }
@@ -188,10 +214,28 @@ export async function runLatexCopilot(
   if (lower.includes('figure') || lower.includes('image')) {
     return `\\begin{figure}[h]\n\\centering\n\\includegraphics[width=0.8\\linewidth]{figure.png}\n\\caption{System architecture overview.}\n\\label{fig:arch}\n\\end{figure}`
   }
-  if (lower.includes('paraphrase') || lower.includes('academic') || lower.includes('improve')) {
+  if (lower.includes('paraphrase') || lower.includes('academic') || lower.includes('improve') || lower.includes('polish')) {
     return selectedCode
-      ? `% Academic polish suggestion (load a local LLM in /models for full neural rewriting):\n${selectedCode}`
-      : '% Select a paragraph in the editor or load Qwen2.5 in Offline Models (/models) for full AI academic rewriting.'
+      ? `\\textit{Academic revision:} ${selectedCode.replace(/\bvery\s+/gi, 'significantly ').replace(/\bgood\b/gi, 'effective').replace(/\bbad\b/gi, 'suboptimal')}`
+      : '% Select a paragraph in the editor or load Qwen2.5 in Offline Models (/models) for full neural academic rewriting.'
   }
   return `% Generated LaTeX template for: ${prompt}\n\\section{${prompt.slice(0, 40)}}\n% Load a local model in Offline Models (/models) or configure Ollama in Settings for full generative AI.`
+}
+
+/** Local OCR (Image / Screenshot -> LaTeX) powered by PaperFlow's Tesseract.js */
+export async function imageToLatexOcr(file: File): Promise<string> {
+  const { createWorker } = await import('tesseract.js')
+  const worker = await createWorker('eng')
+  try {
+    const { data } = await worker.recognize(file)
+    const raw = (data.text || '').trim()
+    if (!raw) throw new Error('No readable text detected in the image.')
+    // Escape LaTeX special characters cleanly for direct insertion
+    const escaped = raw
+      .replace(/([&%$#_])/g, '\\$1')
+      .replace(/\n{2,}/g, '\n\n')
+    return `% Extracted via Local OCR (${file.name})\n${escaped}`
+  } finally {
+    await worker.terminate()
+  }
 }

@@ -15,7 +15,9 @@ import {
   Redo2,
   Bold,
   Italic,
+  Underline,
   Code,
+  Terminal,
   Table2,
   Omega,
   Link2,
@@ -36,9 +38,21 @@ import {
   Eye,
   PenLine,
   Radio,
+  Upload,
+  FilePlus2,
+  Clock,
+  Trash2,
+  Sigma,
+  FolderOpen,
+  Heading,
+  Palette,
+  Wand2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/misc'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,10 +65,13 @@ import { LatexVisualEditor } from '@/components/latex/LatexVisualEditor'
 import { LatexPdfPreview } from '@/components/latex/LatexPdfPreview'
 import { LatexSidebarPanels, type RailTab } from '@/components/latex/LatexSidebarPanels'
 import {
+  ConfirmActionDialog,
+  MathStudioModal,
   ShareCollabModal,
   SymbolPickerModal,
   TableBuilderModal,
   TemplateGalleryModal,
+  TextPromptDialog,
   VersionHistoryModal,
 } from '@/components/latex/LatexModals'
 import {
@@ -90,7 +107,7 @@ import {
   saveProjectFile,
   saveTrackedChange,
 } from '@/lib/latex/storage'
-import type { LatexTemplateSpec } from '@/lib/latex/templates'
+import { LATEX_TEMPLATES, type LatexTemplateSpec } from '@/lib/latex/templates'
 import { usePreferences } from '@/stores/preferences'
 import { useWorkspace } from '@/stores/workspace'
 import { downloadBlob } from '@/lib/utils/download'
@@ -139,9 +156,15 @@ export default function LatexRoute() {
   const [layoutMode, setLayoutMode] = React.useState<LatexLayoutMode>('split')
   const [editorMode, setEditorMode] = React.useState<LatexEditorMode>('code')
   const [reviewingMode, setReviewingMode] = React.useState(false)
-  const [fullscreen, setFullscreen] = React.useState(false)
+  const [fullscreen, setFullscreen] = React.useState(true)
   const [splitRatio, setSplitRatio] = React.useState(52)
   const [cursorLine, setCursorLine] = React.useState(1)
+
+  /* Hub State (View 1 when no project is open) */
+  const [hubLoading, setHubLoading] = React.useState(true)
+  const [hubSearch, setHubSearch] = React.useState('')
+  const [hubDragging, setHubDragging] = React.useState(false)
+  const hubUploadRef = React.useRef<HTMLInputElement | null>(null)
 
   /* Compilation & SyncTeX State */
   const [compiling, setCompiling] = React.useState(false)
@@ -166,17 +189,21 @@ export default function LatexRoute() {
   const [templatesOpen, setTemplatesOpen] = React.useState(false)
   const [symbolsOpen, setSymbolsOpen] = React.useState(false)
   const [tableOpen, setTableOpen] = React.useState(false)
+  const [mathStudioOpen, setMathStudioOpen] = React.useState(false)
   const [historyOpen, setHistoryOpen] = React.useState(false)
   const [shareOpen, setShareOpen] = React.useState(false)
+  const [pendingDeleteProject, setPendingDeleteProject] = React.useState<LatexProject | null>(null)
+  const [renameProjectOpen, setRenameProjectOpen] = React.useState(false)
 
   const editorRef = React.useRef<LatexEditorHandle | null>(null)
   const splitContainerRef = React.useRef<HTMLDivElement | null>(null)
   const autoCompileTimerRef = React.useRef<number | null>(null)
   const saveFileTimerRef = React.useRef<number | null>(null)
 
-  /* Load initial starter project from IndexedDB */
+  /* Load project into Full-Screen IDE */
   const loadProjectData = React.useCallback(async (proj: LatexProject) => {
     setProject(proj)
+    setFullscreen(true)
     const [pFiles, pSnaps, pComments, pChanges, pAudit] = await Promise.all([
       listProjectFiles(proj.id),
       listProjectSnapshots(proj.id),
@@ -209,11 +236,21 @@ export default function LatexRoute() {
 
   React.useEffect(() => {
     let mounted = true
-    ensureStarterProject().then((list) => {
-      if (!mounted) return
-      setProjects(list)
-      if (list[0]) void loadProjectData(list[0])
-    })
+    ensureStarterProject()
+      .then((list) => {
+        if (!mounted) return
+        setProjects(list)
+        setHubLoading(false)
+        // If opened via a direct ?room=... collaboration link, launch that project immediately
+        const roomParam = new URLSearchParams(window.location.search).get('room')
+        if (roomParam) {
+          const target = list.find((p) => p.id === roomParam) ?? list[0]
+          if (target) void loadProjectData(target)
+        }
+      })
+      .catch(() => {
+        if (mounted) setHubLoading(false)
+      })
     return () => {
       mounted = false
     }
@@ -312,12 +349,12 @@ export default function LatexRoute() {
         void saveProjectFile(updatedFile)
       }, 350)
 
-      // Debounced Auto-Compile
+      // Debounced Auto-Compile (snappy 350ms so toolbar styles & edits reflect almost instantly)
       if (project.settings.autoCompile) {
         if (autoCompileTimerRef.current) window.clearTimeout(autoCompileTimerRef.current)
         autoCompileTimerRef.current = window.setTimeout(() => {
           void runCompile(project, nextFiles)
-        }, 700)
+        }, 350)
       }
     },
     [project, activeFile, files, reviewingMode, runCompile],
@@ -346,21 +383,39 @@ export default function LatexRoute() {
     setTimeout(() => setHighlightSync(null), 2200)
   }
 
-  const handleInverseSync = (pageNum: number, yRatio: number) => {
+  const handleInverseSync = (pageNum: number, yRatio: number, matchedText?: string) => {
     const syncMap = compileResult?.syncMap ?? []
     const onPage = syncMap.filter((b) => b.page === pageNum)
-    if (onPage.length === 0) return
-    let best = onPage[0]
-    let bestDist = Infinity
-    for (const blk of onPage) {
-      const dist = Math.abs(blk.yRatio - yRatio)
-      if (dist < bestDist) {
-        bestDist = dist
-        best = blk
+    let targetFile = activeFilePath
+    let targetLine = 1
+
+    if (onPage.length > 0) {
+      let best = onPage[0]
+      let bestDist = Infinity
+      for (const blk of onPage) {
+        const dist = Math.abs(blk.yRatio - yRatio)
+        if (dist < bestDist) {
+          bestDist = dist
+          best = blk
+        }
       }
+      targetFile = best.filePath
+      targetLine = best.startLine
     }
-    handleJumpToLine(best.filePath, best.startLine)
-    toast.success(`Synced to ${best.filePath}:${best.startLine}`)
+
+    // Switch to Code mode if in Visual mode so the exact LaTeX source highlights cleanly
+    if (editorMode === 'visual') setEditorMode('code')
+
+    const reveal = () => {
+      editorRef.current?.highlightAndReveal(targetLine, matchedText)
+    }
+
+    if (targetFile !== activeFilePath) {
+      handleSelectFile(targetFile)
+      window.setTimeout(reveal, 90)
+    } else {
+      reveal()
+    }
   }
 
   /* File Operations */
@@ -492,10 +547,312 @@ export default function LatexRoute() {
     window.addEventListener('mouseup', onUp)
   }
 
+  const handleImportNewProjectFromFiles = async (fileList: File[]) => {
+    if (fileList.length === 0) return
+    const first = fileList[0]
+    const cleanTitle = first.name.replace(/\.(zip|tex|ltx)$/i, '') || 'Imported LaTeX Project'
+    const blankTpl = LATEX_TEMPLATES.find((t) => t.id === 'blank-article') ?? LATEX_TEMPLATES[0]
+    const { project: created } = await createProjectFromTemplate(blankTpl, cleanTitle)
+    const imported = await importUploadedFiles(created.id, fileList)
+    const firstTex = imported.find((f) => !f.isFolder && f.kind === 'tex')
+    if (firstTex) {
+      created.settings.mainFile = firstTex.path
+      await saveLatexProject(created)
+    }
+    const all = await listLatexProjects()
+    setProjects(all)
+    await loadProjectData(created)
+    toast.success(`Imported "${created.name}" (${imported.length} file${imported.length === 1 ? '' : 's'})`)
+  }
+
+  /* ═══════════════════════ VIEW 1: LATEX PROJECTS HUB (LIKE MARKDOWN STUDIO) ═══════════════════════ */
   if (!project) {
+    const q = hubSearch.trim().toLowerCase()
+    const filteredProjects = q
+      ? projects.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.description || '').toLowerCase().includes(q) ||
+            p.tags.some((t) => t.toLowerCase().includes(q)),
+        )
+      : projects
+
+    const formatRelTime = (ts: number) => {
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+      if (diffSec < 45) return 'Just now'
+      const diffMin = Math.floor(diffSec / 60)
+      if (diffMin < 60) return `${diffMin}m ago`
+      const diffHr = Math.floor(diffMin / 60)
+      if (diffHr < 24) return `${diffHr}h ago`
+      return new Date(ts).toLocaleDateString()
+    }
+
     return (
-      <div className="flex h-[calc(100vh-3.5rem)] items-center justify-center text-sm text-muted-foreground">
-        Loading Enterprise LaTeX Studio…
+      <div
+        className="w-full space-y-8 p-5 pb-14 lg:p-8"
+        onDragOver={(e) => {
+          e.preventDefault()
+          if (!hubDragging) setHubDragging(true)
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setHubDragging(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setHubDragging(false)
+          const dropped = Array.from(e.dataTransfer.files)
+          if (dropped.length) void handleImportNewProjectFromFiles(dropped)
+        }}
+      >
+        <input
+          ref={hubUploadRef}
+          type="file"
+          multiple
+          accept=".tex,.ltx,.bib,.cls,.sty,.zip,.png,.jpg,.jpeg,.pdf"
+          className="sr-only"
+          onChange={(e) => {
+            const list = e.target.files ? Array.from(e.target.files) : []
+            if (list.length) void handleImportNewProjectFromFiles(list)
+            e.target.value = ''
+          }}
+        />
+
+        {hubDragging && (
+          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs">
+            <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-card px-10 py-8 shadow-lg">
+              <Sigma className="size-10 text-primary" />
+              <p className="text-base font-semibold">Drop .tex or .zip files to create a LaTeX project</p>
+              <p className="text-xs text-muted-foreground">Opens immediately in full-screen Overleaf IDE</p>
+            </div>
+          </div>
+        )}
+
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">LaTeX Studio</h1>
+              <Badge variant="primary">Enterprise Overleaf IDE</Badge>
+            </div>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Create a blank <code>.tex</code> project, upload an Overleaf <code>.zip</code>, or reopen any saved project below in full-screen IDE mode.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setTemplatesOpen(true)}>
+            <Plus className="size-4" /> New Project
+          </Button>
+        </div>
+
+        {/* Quick Start Action Boxes (matching Markdown Studio) */}
+        <section className="space-y-2.5">
+          <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Quick Start</h2>
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+            {/* Upload .tex / .zip */}
+            <button
+              type="button"
+              onClick={() => hubUploadRef.current?.click()}
+              className="group relative flex items-center gap-4 rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 p-5 text-left transition-all hover:border-primary hover:bg-primary/10 hover:shadow-sm active:scale-[0.99]"
+            >
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs transition-transform group-hover:scale-105">
+                <Upload className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-foreground group-hover:text-primary">
+                  Open .tex / .zip Project
+                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  Upload or drop Overleaf <code>.zip</code> archives or <code>.tex</code> files
+                </div>
+              </div>
+            </button>
+
+            {/* New Blank Project */}
+            <button
+              type="button"
+              onClick={() => {
+                const blank = LATEX_TEMPLATES.find((t) => t.id === 'blank-article') ?? LATEX_TEMPLATES[0]
+                void handleCreateFromTemplate(blank, `Untitled LaTeX ${projects.length + 1}`)
+              }}
+              className="group flex items-center gap-4 rounded-2xl border bg-card p-5 text-left transition-all hover:border-primary/50 hover:bg-secondary/35 hover:shadow-sm active:scale-[0.99]"
+            >
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <FilePlus2 className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-foreground group-hover:text-primary">
+                  New Blank Document
+                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  Start fresh in full-screen Code &amp; Visual LaTeX IDE
+                </div>
+              </div>
+            </button>
+
+            {/* Enterprise Templates Gallery */}
+            <button
+              type="button"
+              onClick={() => setTemplatesOpen(true)}
+              className="group flex items-center gap-4 rounded-2xl border bg-card p-5 text-left transition-all hover:border-primary/50 hover:bg-secondary/35 hover:shadow-sm active:scale-[0.99]"
+            >
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <Sparkles className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-foreground group-hover:text-primary">
+                  Start from Template
+                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  Simple Hipster CV, IEEE Paper, Multi-File Thesis &amp; Beamer
+                </div>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        {/* Saved & Recent Projects Grid */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Clock className="size-4 text-primary" />
+              <h2 className="text-base font-semibold tracking-tight">Saved &amp; Recent Projects</h2>
+              <Badge variant="outline">{projects.length}</Badge>
+            </div>
+
+            {projects.length > 0 && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={hubSearch}
+                  onChange={(e) => setHubSearch(e.target.value)}
+                  placeholder="Search projects…"
+                  className="h-8 w-52 pl-8 text-xs"
+                />
+              </div>
+            )}
+          </div>
+
+          {hubLoading ? (
+            <Card>
+              <CardContent className="py-10 text-center text-xs text-muted-foreground">
+                Loading saved LaTeX projects…
+              </CardContent>
+            </Card>
+          ) : filteredProjects.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                <div className="flex size-11 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+                  <FolderOpen className="size-5" />
+                </div>
+                <p className="text-sm font-medium">No LaTeX projects found</p>
+                <p className="max-w-md text-xs text-muted-foreground">
+                  Create a new blank project, pick a template, or upload an Overleaf <code>.zip</code> above.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredProjects.map((item) => (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => void loadProjectData(item)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      void loadProjectData(item)
+                    }
+                  }}
+                  className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 text-emerald-600 dark:text-emerald-400">
+                          <Sigma className="size-4" />
+                        </div>
+                        <h3 className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
+                          {item.name}
+                        </h3>
+                      </div>
+                      <Badge variant="outline" className="shrink-0 text-[10px] uppercase">
+                        {item.settings.compiler}
+                      </Badge>
+                    </div>
+
+                    <p className="line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-muted-foreground">
+                      {item.description || `Main file: ${item.settings.mainFile}`}
+                    </p>
+
+                    {item.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {item.tags.slice(0, 3).map((tag) => (
+                          <span key={tag} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3.5 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
+                    <span className="truncate tabular-nums">
+                      {item.settings.mainFile} · {formatRelTime(item.updatedAt)}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        title="Export Source ZIP"
+                        onClick={async (e) => {
+                          e.stopPropagation()
+                          const pFiles = await listProjectFiles(item.id)
+                          const zip = await exportProjectZip(item, pFiles)
+                          downloadBlob(zip, `${item.name.replace(/\s+/g, '_')}.zip`)
+                        }}
+                      >
+                        <Download className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        title="Delete Project"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setPendingDeleteProject(item)
+                        }}
+                      >
+                        <Trash2 className="size-3.5 text-destructive" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <TemplateGalleryModal
+          open={templatesOpen}
+          onOpenChange={setTemplatesOpen}
+          onCreateFromTemplate={(tpl, name) => void handleCreateFromTemplate(tpl, name)}
+        />
+
+        <ConfirmActionDialog
+          open={Boolean(pendingDeleteProject)}
+          onOpenChange={(v) => !v && setPendingDeleteProject(null)}
+          title={`Delete "${pendingDeleteProject?.name ?? ''}"?`}
+          description="This will permanently delete the project, all its LaTeX files, version history, and review comments from local storage."
+          confirmLabel="Delete Project"
+          onConfirm={async () => {
+            if (!pendingDeleteProject) return
+            const deletedName = pendingDeleteProject.name
+            await deleteLatexProject(pendingDeleteProject.id)
+            setPendingDeleteProject(null)
+            setProjects(await listLatexProjects())
+            toast.success(`Deleted "${deletedName}"`)
+          }}
+        />
       </div>
     )
   }
@@ -503,6 +860,7 @@ export default function LatexRoute() {
   const pendingReviewCount =
     trackedChanges.filter((c) => c.status === 'pending').length + comments.filter((c) => !c.resolved).length
 
+  /* ═══════════════════════ VIEW 2: FULL-SCREEN OVERLEAF ENTERPRISE IDE ═══════════════════════ */
   return (
     <div
       className={cn(
@@ -512,8 +870,23 @@ export default function LatexRoute() {
     >
       {/* ═══════════════════════ 1. OVERLEAF TOP APPLICATION BAR ═══════════════════════ */}
       <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar px-2.5 text-xs">
-        {/* Left: Menu Bar (File, Edit, Insert, View, Format, Help) */}
+        {/* Left: Back to Projects Hub + Menu Bar (File, Edit, Insert, View, Format) */}
         <div className="flex items-center gap-0.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mr-1 h-7 gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+            title="Back to LaTeX Projects Hub"
+            onClick={async () => {
+              setProject(null)
+              setCompileResult(null)
+              setProjects(await listLatexProjects())
+            }}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Projects</span>
+          </Button>
+          <span className="mr-1 h-4 w-px bg-border" />
           {/* File Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -556,13 +929,7 @@ export default function LatexRoute() {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-destructive"
-                    onClick={async () => {
-                      if (!window.confirm(`Delete project "${project.name}"?`)) return
-                      await deleteLatexProject(project.id)
-                      const remaining = await listLatexProjects()
-                      setProjects(remaining)
-                      if (remaining[0]) await loadProjectData(remaining[0])
-                    }}
+                    onClick={() => setPendingDeleteProject(project)}
                   >
                     Delete Current Project
                   </DropdownMenuItem>
@@ -686,12 +1053,7 @@ export default function LatexRoute() {
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                const nextName = window.prompt('Rename project:', project.name)
-                if (nextName?.trim()) void handleUpdateProject({ name: nextName.trim() })
-              }}
-            >
+            <DropdownMenuItem onClick={() => setRenameProjectOpen(true)}>
               Rename Project…
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setTemplatesOpen(true)}>
@@ -893,6 +1255,7 @@ export default function LatexRoute() {
                 void runCompile(project, refreshed)
               }}
               onGetSelectionText={() => editorRef.current?.getSelection().text || ''}
+              activeContent={activeContent}
             />
           </div>
         )}
@@ -943,19 +1306,114 @@ export default function LatexRoute() {
               {/* Overleaf Formatting & Mode Toolbar */}
               <div className="flex h-10 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-border bg-card px-2">
                 <div className="flex items-center gap-0.5">
-                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Undo" onClick={() => editorRef.current?.undo()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
+                    title="Undo"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => editorRef.current?.undo()}
+                  >
                     <Undo2 className="h-3.5 w-3.5" />
                   </Button>
-                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Redo" onClick={() => editorRef.current?.redo()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
+                    title="Redo"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => editorRef.current?.redo()}
+                  >
                     <Redo2 className="h-3.5 w-3.5" />
                   </Button>
                   <span className="mx-1 h-4 w-px bg-border" />
+                  {/* Heading Dropdown */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-0.5 px-1.5 text-xs"
+                        title="Insert Heading"
+                        onMouseDown={(e) => e.preventDefault()}
+                      >
+                        <Heading className="h-3.5 w-3.5" />
+                        <ChevronDown className="h-3 w-3 opacity-60" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem
+                        onClick={() => {
+                          if (editorMode !== 'code') setEditorMode('code')
+                          editorRef.current?.wrapSelection('\\section{', '}', 'Section Title')
+                        }}
+                      >
+                        Heading 1 (\section)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          if (editorMode !== 'code') setEditorMode('code')
+                          editorRef.current?.wrapSelection('\\subsection{', '}', 'Subsection Title')
+                        }}
+                      >
+                        Heading 2 (\subsection)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          if (editorMode !== 'code') setEditorMode('code')
+                          editorRef.current?.wrapSelection('\\subsubsection{', '}', 'Sub-subsection')
+                        }}
+                      >
+                        Heading 3 (\subsubsection)
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  {/* Text Color Picker */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 w-7 p-0"
+                        title="Text Color (\textcolor)"
+                        onMouseDown={(e) => e.preventDefault()}
+                      >
+                        <Palette className="h-3.5 w-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-40">
+                      {[
+                        { name: 'Blue', key: 'blue', swatch: 'bg-blue-600' },
+                        { name: 'Red', key: 'red', swatch: 'bg-red-600' },
+                        { name: 'Emerald', key: 'emerald', swatch: 'bg-emerald-600' },
+                        { name: 'Purple', key: 'purple', swatch: 'bg-purple-600' },
+                        { name: 'Orange', key: 'orange', swatch: 'bg-orange-500' },
+                      ].map((c) => (
+                        <DropdownMenuItem
+                          key={c.key}
+                          onClick={() => {
+                            if (editorMode !== 'code') setEditorMode('code')
+                            editorRef.current?.wrapSelection(`\\textcolor{${c.key}}{`, '}', 'colored text')
+                          }}
+                        >
+                          <span className={cn('mr-2 inline-block h-3 w-3 rounded-full', c.swatch)} />
+                          {c.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
                   <Button
                     size="sm"
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Bold (\textbf)"
-                    onClick={() => editorRef.current?.wrapSelection('\\textbf{', '}', 'bold')}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.wrapSelection('\\textbf{', '}', 'bold')
+                    }}
                   >
                     <Bold className="h-3.5 w-3.5" />
                   </Button>
@@ -964,7 +1422,11 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Italic (\textit)"
-                    onClick={() => editorRef.current?.wrapSelection('\\textit{', '}', 'italic')}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.wrapSelection('\\textit{', '}', 'italic')
+                    }}
                   >
                     <Italic className="h-3.5 w-3.5" />
                   </Button>
@@ -972,15 +1434,124 @@ export default function LatexRoute() {
                     size="sm"
                     variant="ghost"
                     className="h-7 w-7 p-0"
+                    title="Underline (\underline)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.wrapSelection('\\underline{', '}', 'underlined')
+                    }}
+                  >
+                    <Underline className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
+                    title="Monospace (\texttt)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.wrapSelection('\\texttt{', '}', 'code')
+                    }}
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
                     title="Inline Math ($...$)"
-                    onClick={() => editorRef.current?.wrapSelection('$', '$', 'x')}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.wrapSelection('$', '$', 'x')
+                    }}
                   >
                     <Code className="h-3.5 w-3.5" />
                   </Button>
-                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Insert Table" onClick={() => setTableOpen(true)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
+                    title="Insert Table"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setTableOpen(true)}
+                  >
                     <Table2 className="h-3.5 w-3.5" />
                   </Button>
-                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Math Symbols (Ω)" onClick={() => setSymbolsOpen(true)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1 px-1.5 text-[11px] font-medium text-primary"
+                    title="Interactive Math Equation Studio (Live KaTeX)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setMathStudioOpen(true)}
+                  >
+                    <Sigma className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Math Studio</span>
+                  </Button>
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1 px-1.5 text-[11px]"
+                        title="Quick LaTeX Snippets"
+                        onMouseDown={(e) => e.preventDefault()}
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                        <span className="hidden 2xl:inline">Snippets</span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-52">
+                      <DropdownMenuItem
+                        onClick={() =>
+                          editorRef.current?.insertText(
+                            '\n\\begin{abstract}\nSummarize your paper motivation, method, and key results here.\n\\end{abstract}\n',
+                          )
+                        }
+                      >
+                        Abstract Block
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() =>
+                          editorRef.current?.insertText(
+                            '\n\\begin{equation}\n\\mathbf{A} = \\begin{bmatrix} a_{11} & a_{12} \\\\ a_{21} & a_{22} \\end{bmatrix}\n\\end{equation}\n',
+                          )
+                        }
+                      >
+                        2×2 Matrix Equation
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() =>
+                          editorRef.current?.insertText(
+                            '\n\\begin{equation}\nf(x) = \\begin{cases} x^2 & \\text{if } x \\ge 0 \\\\ -x & \\text{if } x < 0 \\end{cases}\n\\end{equation}\n',
+                          )
+                        }
+                      >
+                        Piecewise Cases Function
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() =>
+                          editorRef.current?.insertText(
+                            '\n\\section*{Key Contributions}\n\\begin{enumerate}\n  \\item \\textbf{First contribution:} Describe impact.\n  \\item \\textbf{Second contribution:} Quantify results.\n\\end{enumerate}\n',
+                          )
+                        }
+                      >
+                        Contributions List
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
+                    title="Math Symbols (Ω)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setSymbolsOpen(true)}
+                  >
                     <Omega className="h-3.5 w-3.5" />
                   </Button>
                   <Button
@@ -988,7 +1559,11 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Insert Hyperlink"
-                    onClick={() => editorRef.current?.wrapSelection('\\href{https://example.com}{', '}', 'link')}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.wrapSelection('\\href{https://example.com}{', '}', 'link')
+                    }}
                   >
                     <Link2 className="h-3.5 w-3.5" />
                   </Button>
@@ -997,11 +1572,13 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Insert Figure"
-                    onClick={() =>
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
                       editorRef.current?.insertText(
                         '\n\\begin{figure}[h]\n\\centering\n\\includegraphics[width=0.75\\linewidth]{figure.png}\n\\caption{Figure caption}\n\\end{figure}\n',
                       )
-                    }
+                    }}
                   >
                     <ImageIcon className="h-3.5 w-3.5" />
                   </Button>
@@ -1010,7 +1587,11 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Insert Cross-Reference (\ref)"
-                    onClick={() => editorRef.current?.insertText(`\\ref{${allLabels[0]?.label || 'sec:intro'}}`)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.insertText(`\\ref{${allLabels[0]?.label || 'sec:intro'}}`)
+                    }}
                   >
                     <Hash className="h-3.5 w-3.5" />
                   </Button>
@@ -1019,7 +1600,11 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Insert Citation (\cite)"
-                    onClick={() => editorRef.current?.insertText(`\\cite{${bibEntries[0]?.key || 'ref2026'}}`)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
+                      editorRef.current?.insertText(`\\cite{${bibEntries[0]?.key || 'ref2026'}}`)
+                    }}
                   >
                     <Quote className="h-3.5 w-3.5" />
                   </Button>
@@ -1028,9 +1613,11 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Bullet List"
-                    onClick={() =>
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
                       editorRef.current?.insertText('\n\\begin{itemize}\n  \\item First item\n  \\item Second item\n\\end{itemize}\n')
-                    }
+                    }}
                   >
                     <List className="h-3.5 w-3.5" />
                   </Button>
@@ -1039,9 +1626,11 @@ export default function LatexRoute() {
                     variant="ghost"
                     className="h-7 w-7 p-0"
                     title="Numbered List"
-                    onClick={() =>
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (editorMode !== 'code') setEditorMode('code')
                       editorRef.current?.insertText('\n\\begin{enumerate}\n  \\item First item\n  \\item Second item\n\\end{enumerate}\n')
-                    }
+                    }}
                   >
                     <ListOrdered className="h-3.5 w-3.5" />
                   </Button>
@@ -1234,6 +1823,12 @@ export default function LatexRoute() {
         onInsert={(tex) => editorRef.current?.insertText(`\n${tex}\n`)}
       />
 
+      <MathStudioModal
+        open={mathStudioOpen}
+        onOpenChange={setMathStudioOpen}
+        onInsert={(tex) => editorRef.current?.insertText(tex)}
+      />
+
       <VersionHistoryModal
         open={historyOpen}
         onOpenChange={setHistoryOpen}
@@ -1305,6 +1900,39 @@ export default function LatexRoute() {
         onRemoveCollaborator={(id) => {
           setCollaborators((prev) => prev.filter((c) => c.id !== id))
         }}
+      />
+
+      <ConfirmActionDialog
+        open={Boolean(pendingDeleteProject)}
+        onOpenChange={(v) => !v && setPendingDeleteProject(null)}
+        title={`Delete "${pendingDeleteProject?.name ?? ''}"?`}
+        description="This will permanently delete the project, all its LaTeX files, version history, and review comments from local storage."
+        confirmLabel="Delete Project"
+        onConfirm={async () => {
+          if (!pendingDeleteProject) return
+          const targetId = pendingDeleteProject.id
+          const targetName = pendingDeleteProject.name
+          await deleteLatexProject(targetId)
+          setPendingDeleteProject(null)
+          const remaining = await listLatexProjects()
+          setProjects(remaining)
+          if (project.id === targetId) {
+            setProject(null)
+            setCompileResult(null)
+          }
+          toast.success(`Deleted "${targetName}"`)
+        }}
+      />
+
+      <TextPromptDialog
+        open={renameProjectOpen}
+        onOpenChange={setRenameProjectOpen}
+        title="Rename LaTeX Project"
+        description="Update the display name for this project."
+        placeholder="Project name"
+        initialValue={project.name}
+        confirmLabel="Save Name"
+        onConfirm={(nextName) => void handleUpdateProject({ name: nextName })}
       />
     </div>
   )

@@ -43,7 +43,7 @@ interface LatexPdfPreviewProps {
   onToggleDraftMode: () => void
   onJumpToDiagnostic: (diag: LatexDiagnostic) => void
   onAskAiFix: (diag: LatexDiagnostic) => void
-  onInverseSync: (page: number, yRatio: number) => void
+  onInverseSync: (page: number, yRatio: number, matchedText?: string) => void
   onOpenInWorkspace: () => void
 }
 
@@ -429,12 +429,19 @@ export function LatexPdfPreview({
                   onDoubleClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect()
                     const yRatio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
-                    onInverseSync(pageNum, yRatio)
+                    const sel = window.getSelection()?.toString().trim()
+                    onInverseSync(pageNum, yRatio, sel || undefined)
                   }}
-                  title="Double-click anywhere on the PDF to jump to the corresponding LaTeX source line (Inverse SyncTeX)"
-                  className="relative cursor-crosshair overflow-hidden rounded-sm bg-white shadow-[var(--page-shadow)] ring-1 ring-black/10"
+                  title="Click or select any text on the PDF to highlight & jump to the exact LaTeX source"
+                  className="relative overflow-hidden rounded-sm bg-white shadow-[var(--page-shadow)] ring-1 ring-black/10"
                 >
-                  <PdfPageCanvas pdfDoc={pdfDoc} pageNumber={pageNum} zoom={zoom} invert={invertPdf} />
+                  <PdfPageCanvas
+                    pdfDoc={pdfDoc}
+                    pageNumber={pageNum}
+                    zoom={zoom}
+                    invert={invertPdf}
+                    onSyncText={(yRatio, text) => onInverseSync(pageNum, yRatio, text)}
+                  />
                   {highlightSync && highlightSync.page === pageNum && (
                     <div
                       style={{ top: `${Math.round(highlightSync.yRatio * 100)}%` }}
@@ -455,10 +462,21 @@ export function LatexPdfPreview({
             ? `${result.engine} (${result.backend}) · ${result.durationMs} ms · ${result.pageCount} page${result.pageCount === 1 ? '' : 's'}`
             : 'Ready to compile'}
         </span>
-        <span className="hidden sm:inline">Double-click PDF for Inverse SyncTeX</span>
+        <span className="hidden sm:inline">Click or mark any PDF text to highlight in LaTeX editor</span>
       </div>
     </div>
   )
+}
+
+interface TextSpanBox {
+  id: string
+  str: string
+  left: number
+  top: number
+  width: number
+  height: number
+  fontSize: number
+  yRatio: number
 }
 
 function PdfPageCanvas({
@@ -466,13 +484,18 @@ function PdfPageCanvas({
   pageNumber,
   zoom,
   invert,
+  onSyncText,
 }: {
   pdfDoc: PDFDocumentProxy
   pageNumber: number
   zoom: number
   invert: boolean
+  onSyncText: (yRatio: number, matchedText: string) => void
 }) {
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null)
+  const [spans, setSpans] = React.useState<TextSpanBox[]>([])
+  const [activeSpanId, setActiveSpanId] = React.useState<string | null>(null)
+  const [pageSize, setPageSize] = React.useState<{ w: number; h: number }>({ w: 0, h: 0 })
 
   React.useEffect(() => {
     let cancelled = false
@@ -480,21 +503,54 @@ function PdfPageCanvas({
 
     pdfDoc
       .getPage(pageNumber)
-      .then((page) => {
+      .then(async (page) => {
         if (cancelled) return
         const canvas = canvasRef.current
         if (!canvas) return
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
         const viewport = page.getViewport({ scale: zoom })
+        const cssW = Math.floor(viewport.width)
+        const cssH = Math.floor(viewport.height)
+        setPageSize({ w: cssW, h: cssH })
+
         canvas.width = Math.floor(viewport.width * dpr)
         canvas.height = Math.floor(viewport.height * dpr)
-        canvas.style.width = `${Math.floor(viewport.width)}px`
-        canvas.style.height = `${Math.floor(viewport.height)}px`
+        canvas.style.width = `${cssW}px`
+        canvas.style.height = `${cssH}px`
         const ctx = canvas.getContext('2d')
         if (!ctx) return
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         renderTask = page.render({ canvas, canvasContext: ctx, viewport })
-        return renderTask.promise
+        await renderTask.promise
+
+        if (cancelled) return
+        const textContent = await page.getTextContent()
+        if (cancelled) return
+
+        const boxes: TextSpanBox[] = []
+        const vt = viewport.transform
+        textContent.items.forEach((rawItem, idx) => {
+          const item = rawItem as { str?: string; transform?: number[]; width?: number; height?: number }
+          if (!item.str || !item.str.trim() || !item.transform) return
+          // Apply viewport transform to PDF text matrix
+          const tx = vt[0] * item.transform[4] + vt[2] * item.transform[5] + vt[4]
+          const ty = vt[1] * item.transform[4] + vt[3] * item.transform[5] + vt[5]
+          const fontSize = Math.max(8, Math.hypot(item.transform[0], item.transform[1]) * zoom)
+          const w = Math.max(10, (item.width ?? item.str.length * 5) * zoom)
+          const h = Math.max(fontSize * 1.15, (item.height ?? fontSize) * zoom)
+          const top = Math.max(0, ty - h * 0.85)
+          boxes.push({
+            id: `p${pageNumber}-s${idx}`,
+            str: item.str,
+            left: Math.max(0, tx),
+            top,
+            width: w,
+            height: h,
+            fontSize,
+            yRatio: cssH > 0 ? Math.max(0, Math.min(1, top / cssH)) : 0,
+          })
+        })
+        setSpans(boxes)
       })
       .catch(() => {
         /* ignore cancelled render */
@@ -506,10 +562,53 @@ function PdfPageCanvas({
     }
   }, [pdfDoc, pageNumber, zoom])
 
+  const handleLayerMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+    const sel = window.getSelection()?.toString().trim()
+    if (!sel || sel.length < 2) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const yRatio = rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0
+    onSyncText(yRatio, sel)
+  }
+
   return (
-    <canvas
-      ref={canvasRef}
-      className={cn('block transition-[filter]', invert && 'invert hue-rotate-180 brightness-95 contrast-95')}
-    />
+    <div className="relative select-text" style={{ width: pageSize.w || undefined, height: pageSize.h || undefined }}>
+      <canvas
+        ref={canvasRef}
+        className={cn('block transition-[filter]', invert && 'invert hue-rotate-180 brightness-95 contrast-95')}
+      />
+      {/* Interactive Overleaf-style PDF Text Layer (click or drag-mark to sync with LaTeX editor) */}
+      <div
+        onMouseUp={handleLayerMouseUp}
+        className="absolute inset-0 cursor-text overflow-hidden"
+      >
+        {spans.map((sp) => (
+          <span
+            key={sp.id}
+            style={{
+              left: `${sp.left}px`,
+              top: `${sp.top}px`,
+              minWidth: `${sp.width}px`,
+              height: `${sp.height}px`,
+              fontSize: `${sp.fontSize}px`,
+              lineHeight: 1,
+            }}
+            onClick={(e) => {
+              const sel = window.getSelection()?.toString().trim()
+              if (sel && sel.length >= 2) return // handled by mouseUp drag-selection
+              e.stopPropagation()
+              setActiveSpanId(sp.id)
+              onSyncText(sp.yRatio, sp.str)
+              window.setTimeout(() => setActiveSpanId((curr) => (curr === sp.id ? null : curr)), 1800)
+            }}
+            className={cn(
+              'absolute whitespace-pre rounded-[2px] text-transparent transition-colors selection:bg-amber-400/45 selection:text-transparent hover:bg-emerald-500/15',
+              activeSpanId === sp.id && 'bg-amber-400/40 ring-1 ring-amber-500/70',
+            )}
+          >
+            {sp.str}
+          </span>
+        ))}
+      </div>
+    </div>
   )
 }

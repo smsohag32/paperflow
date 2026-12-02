@@ -294,6 +294,7 @@ async function compileBuiltinPdf(project: LatexProject, files: LatexFileNode[]):
   const fontRegular = await pdf.embedFont(StandardFonts.TimesRoman)
   const fontBold = await pdf.embedFont(StandardFonts.TimesRomanBold)
   const fontItalic = await pdf.embedFont(StandardFonts.TimesRomanItalic)
+  const fontBoldItalic = await pdf.embedFont(StandardFonts.TimesRomanBoldItalic)
   const fontMono = await pdf.embedFont(StandardFonts.Courier)
 
   const isBeamer = docClass === 'beamer'
@@ -421,27 +422,161 @@ async function compileBuiltinPdf(project: LatexProject, files: LatexFileNode[]):
   let paraBuffer: string[] = []
   let paraStart: ResolvedLine | null = null
 
+  interface StyledRun {
+    text: string
+    bold?: boolean
+    italic?: boolean
+    mono?: boolean
+    underline?: boolean
+    color?: ReturnType<typeof rgb>
+    newline?: boolean
+  }
+
+  const NAMED_COLORS: Record<string, ReturnType<typeof rgb>> = {
+    red: rgb(0.78, 0.14, 0.14),
+    blue: rgb(0.11, 0.34, 0.78),
+    green: rgb(0.08, 0.52, 0.28),
+    emerald: rgb(0.06, 0.54, 0.36),
+    orange: rgb(0.82, 0.38, 0.06),
+    purple: rgb(0.48, 0.18, 0.72),
+    gray: rgb(0.42, 0.44, 0.48),
+    black: rgb(0.1, 0.11, 0.14),
+  }
+
+  const parseStyledRuns = (rawInput: string, baseItalic = false): StyledRun[] => {
+    const runs: StyledRun[] = []
+    const tokenRx =
+      /(\\\\)|\\(textbf|textit|emph|texttt|underline|url)\{([^}]*)\}|\\href\{[^}]*\}\{([^}]*)\}|\\textcolor\{([^}]*)\}\{([^}]*)\}|\$([^$]+)\$/g
+    let lastIdx = 0
+    let m: RegExpExecArray | null
+    while ((m = tokenRx.exec(rawInput)) !== null) {
+      if (m.index > lastIdx) {
+        const plain = formatInlineLatex(rawInput.slice(lastIdx, m.index), labelNumbers, citeNumbers)
+        if (plain) runs.push({ text: plain, italic: baseItalic })
+      }
+      if (m[1]) {
+        runs.push({ text: '', newline: true })
+      } else if (m[2]) {
+        const cmd = m[2]
+        const inner = formatInlineLatex(m[3], labelNumbers, citeNumbers)
+        if (inner) {
+          runs.push({
+            text: inner,
+            bold: cmd === 'textbf',
+            italic: baseItalic || cmd === 'textit' || cmd === 'emph',
+            mono: cmd === 'texttt' || cmd === 'url',
+            underline: cmd === 'underline' || cmd === 'url',
+            color: cmd === 'url' ? rgb(0.11, 0.34, 0.78) : undefined,
+          })
+        }
+      } else if (m[4] !== undefined) {
+        const linkText = formatInlineLatex(m[4], labelNumbers, citeNumbers)
+        if (linkText) runs.push({ text: linkText, underline: true, color: rgb(0.11, 0.34, 0.78) })
+      } else if (m[5] !== undefined && m[6] !== undefined) {
+        const col = NAMED_COLORS[m[5].trim().toLowerCase()] ?? rgb(0.14, 0.15, 0.18)
+        const inner = formatInlineLatex(m[6], labelNumbers, citeNumbers)
+        if (inner) runs.push({ text: inner, color: col, italic: baseItalic })
+      } else if (m[7] !== undefined) {
+        const mathText = formatInlineLatex(`$${m[7]}$`, labelNumbers, citeNumbers)
+        if (mathText) runs.push({ text: mathText, italic: true, color: rgb(0.14, 0.2, 0.44) })
+      }
+      lastIdx = tokenRx.lastIndex
+    }
+    if (lastIdx < rawInput.length) {
+      const tail = formatInlineLatex(rawInput.slice(lastIdx), labelNumbers, citeNumbers)
+      if (tail) runs.push({ text: tail, italic: baseItalic })
+    }
+    return runs
+  }
+
+  const pickFont = (r: StyledRun): PDFFont => {
+    if (r.mono) return fontMono
+    if (r.bold && r.italic) return fontBoldItalic
+    if (r.bold) return fontBold
+    if (r.italic) return fontItalic
+    return fontRegular
+  }
+
+  const drawStyledLines = (
+    rawLatex: string,
+    opts: { x: number; maxWidth: number; fontSize: number; lineHeight: number; baseItalic?: boolean },
+  ) => {
+    const runs = parseStyledRuns(rawLatex, Boolean(opts.baseItalic))
+    // Split runs into word-level tokens preserving styles and explicit line breaks
+    type WordTok = { text: string; run: StyledRun; font: PDFFont; width: number; spaceBefore: boolean }
+    const lines: WordTok[][] = [[]]
+    let lineWidth = 0
+
+    for (const run of runs) {
+      if (run.newline) {
+        lines.push([])
+        lineWidth = 0
+        continue
+      }
+      const font = pickFont(run)
+      const size = run.mono ? opts.fontSize - 0.8 : opts.fontSize
+      const subLines = run.text.split('\n')
+      subLines.forEach((part, pIdx) => {
+        if (pIdx > 0) {
+          lines.push([])
+          lineWidth = 0
+        }
+        const words = part.split(/\s+/).filter(Boolean)
+        for (const word of words) {
+          const curLine = lines[lines.length - 1]
+          const needsSpace = curLine.length > 0
+          const spaceW = needsSpace ? font.widthOfTextAtSize(' ', size) : 0
+          const wordW = font.widthOfTextAtSize(word, size)
+          if (needsSpace && lineWidth + spaceW + wordW > opts.maxWidth) {
+            lines.push([{ text: word, run, font, width: wordW, spaceBefore: false }])
+            lineWidth = wordW
+          } else {
+            curLine.push({ text: word, run, font, width: wordW, spaceBefore: needsSpace })
+            lineWidth += spaceW + wordW
+          }
+        }
+      })
+    }
+
+    for (const line of lines) {
+      ensureSpace(opts.lineHeight + 2)
+      let x = opts.x
+      for (const tok of line) {
+        const size = tok.run.mono ? opts.fontSize - 0.8 : opts.fontSize
+        if (tok.spaceBefore) x += tok.font.widthOfTextAtSize(' ', size)
+        const color = tok.run.color ?? rgb(0.14, 0.15, 0.18)
+        page.drawText(tok.text, { x, y: cursorY, size, font: tok.font, color })
+        if (tok.run.underline) {
+          page.drawLine({
+            start: { x, y: cursorY - 1.8 },
+            end: { x: x + tok.width, y: cursorY - 1.8 },
+            thickness: 0.65,
+            color,
+          })
+        }
+        x += tok.width
+      }
+      cursorY -= opts.lineHeight
+    }
+  }
+
   const flushParagraph = () => {
     if (paraBuffer.length === 0) return
-    const joined = formatInlineLatex(paraBuffer.join(' '), labelNumbers, citeNumbers)
-    if (joined) {
-      const font = inAbstract ? fontItalic : fontRegular
+    const rawJoined = paraBuffer.join(' ')
+    const plainPreview = formatInlineLatex(rawJoined, labelNumbers, citeNumbers)
+    if (plainPreview) {
       const fontSize = inAbstract ? 10 : 10.8
       const indent = inAbstract ? 20 : 0
-      const lines = wrapText(joined, font, fontSize, contentWidth - indent * 2)
-      ensureSpace(lines.length * 14.5 + 8)
-      if (paraStart) recordSync(paraStart.filePath, paraStart.lineNo, paraStart.lineNo + paraBuffer.length - 1, joined)
-      for (const ln of lines) {
-        ensureSpace(15)
-        page.drawText(ln, {
-          x: marginX + indent,
-          y: cursorY,
-          size: fontSize,
-          font,
-          color: rgb(0.14, 0.15, 0.18),
-        })
-        cursorY -= 14.5
+      if (paraStart) {
+        recordSync(paraStart.filePath, paraStart.lineNo, paraStart.lineNo + paraBuffer.length - 1, plainPreview)
       }
+      drawStyledLines(rawJoined, {
+        x: marginX + indent,
+        maxWidth: contentWidth - indent * 2,
+        fontSize,
+        lineHeight: 14.5,
+        baseItalic: inAbstract,
+      })
       cursorY -= 7
     }
     paraBuffer = []
@@ -701,17 +836,18 @@ async function compileBuiltinPdf(project: LatexProject, files: LatexFileNode[]):
     if (listMode && clean.startsWith('\\item')) {
       flushParagraph()
       listIndex++
-      const itemBody = formatInlineLatex(clean.replace(/^\\item\s*/, ''), labelNumbers, citeNumbers)
+      const rawItem = clean.replace(/^\\item\s*/, '')
+      const itemPreview = formatInlineLatex(rawItem, labelNumbers, citeNumbers)
       const bullet = listMode === 'enumerate' ? `${listIndex}.` : '-'
-      const wrapped = wrapText(itemBody, fontRegular, 10.5, contentWidth - 22)
-      ensureSpace(wrapped.length * 14 + 4)
-      recordSync(r.filePath, r.lineNo, r.lineNo, itemBody)
+      ensureSpace(18)
+      recordSync(r.filePath, r.lineNo, r.lineNo, itemPreview)
       page.drawText(bullet, { x: marginX + 6, y: cursorY, size: 10.5, font: fontBold, color: rgb(0.22, 0.28, 0.44) })
-      for (const ln of wrapped) {
-        ensureSpace(14)
-        page.drawText(ln, { x: marginX + 20, y: cursorY, size: 10.5, font: fontRegular, color: rgb(0.14, 0.15, 0.18) })
-        cursorY -= 14
-      }
+      drawStyledLines(rawItem, {
+        x: marginX + 20,
+        maxWidth: contentWidth - 22,
+        fontSize: 10.5,
+        lineHeight: 14,
+      })
       cursorY -= 3
       continue
     }

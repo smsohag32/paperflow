@@ -29,10 +29,11 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/misc'
+import { ConfirmActionDialog, TextPromptDialog } from './LatexModals'
 import { cn } from '@/lib/utils/cn'
 import { searchLatexProject } from '@/lib/latex/ast'
 import { fetchBibtexByIdentifier, pullFromGitHub, pushToGitHub, syncZoteroLibrary } from '@/lib/latex/integrations'
-import { runLatexCopilot } from '@/lib/latex/ai'
+import { runLatexCopilot, imageToLatexOcr } from '@/lib/latex/ai'
 import type {
   BibEntry,
   LatexAuditEvent,
@@ -74,6 +75,7 @@ interface LatexSidebarPanelsProps {
   onUpdateProject: (patch: Partial<LatexProject>) => void
   onGitHubPulled: (pulled: { path: string; content: string }[]) => void
   onGetSelectionText: () => string
+  activeContent?: string
 }
 
 export function LatexSidebarPanels({
@@ -103,8 +105,13 @@ export function LatexSidebarPanels({
   onUpdateProject,
   onGitHubPulled,
   onGetSelectionText,
+  activeContent = '',
 }: LatexSidebarPanelsProps) {
   const uploadInputRef = React.useRef<HTMLInputElement | null>(null)
+  const ocrInputRef = React.useRef<HTMLInputElement | null>(null)
+  const [newFileDialogOpen, setNewFileDialogOpen] = React.useState(false)
+  const [newFolderDialogOpen, setNewFolderDialogOpen] = React.useState(false)
+  const [pendingDeleteFile, setPendingDeleteFile] = React.useState<LatexFileNode | null>(null)
 
   /* Search state */
   const [searchQuery, setSearchQuery] = React.useState('')
@@ -213,10 +220,25 @@ export function LatexSidebarPanels({
     if (!customPrompt) setAiPrompt('')
     setAiBusy(true)
     try {
-      const reply = await runLatexCopilot(q, onGetSelectionText(), project.settings)
+      const reply = await runLatexCopilot(q, onGetSelectionText(), project.settings, activeContent)
       setAiMessages((prev) => [...prev, { role: 'assistant', text: reply }])
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'AI request failed'
+      setAiMessages((prev) => [...prev, { role: 'assistant', text: `⚠️ ${msg}` }])
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const handleImageOcr = async (file: File) => {
+    setAiMessages((prev) => [...prev, { role: 'user', text: `📷 Scan image to LaTeX: ${file.name}` }])
+    setAiBusy(true)
+    try {
+      const latexOut = await imageToLatexOcr(file)
+      setAiMessages((prev) => [...prev, { role: 'assistant', text: latexOut }])
+      toast.success('Image scanned to LaTeX!')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'OCR scan failed'
       setAiMessages((prev) => [...prev, { role: 'assistant', text: `⚠️ ${msg}` }])
     } finally {
       setAiBusy(false)
@@ -236,10 +258,7 @@ export function LatexSidebarPanels({
               variant="ghost"
               className="h-6 w-6 p-0"
               title="New file"
-              onClick={() => {
-                const name = window.prompt('New file path (e.g. sections/intro.tex or refs.bib):', 'section1.tex')
-                if (name?.trim()) onCreateFile(name.trim())
-              }}
+              onClick={() => setNewFileDialogOpen(true)}
             >
               <FilePlus2 className="h-3.5 w-3.5" />
             </Button>
@@ -248,10 +267,7 @@ export function LatexSidebarPanels({
               variant="ghost"
               className="h-6 w-6 p-0"
               title="New folder"
-              onClick={() => {
-                const name = window.prompt('New folder name:', 'figures')
-                if (name?.trim()) onCreateFolder(name.trim())
-              }}
+              onClick={() => setNewFolderDialogOpen(true)}
             >
               <FolderPlus className="h-3.5 w-3.5" />
             </Button>
@@ -328,7 +344,7 @@ export function LatexSidebarPanels({
                   <button
                     type="button"
                     title="Delete"
-                    onClick={() => onDeleteFile(f)}
+                    onClick={() => setPendingDeleteFile(f)}
                     className={cn(
                       'rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-100',
                       isActive ? 'hover:bg-white/20 text-white' : 'hover:bg-destructive/15 hover:text-destructive',
@@ -370,6 +386,40 @@ export function LatexSidebarPanels({
             )}
           </div>
         </div>
+
+        <TextPromptDialog
+          open={newFileDialogOpen}
+          onOpenChange={setNewFileDialogOpen}
+          title="New Project File"
+          description="Create a new .tex, .bib, .cls, or .sty file in this project."
+          placeholder="sections/intro.tex"
+          initialValue="section1.tex"
+          confirmLabel="Create File"
+          onConfirm={(name) => onCreateFile(name)}
+        />
+
+        <TextPromptDialog
+          open={newFolderDialogOpen}
+          onOpenChange={setNewFolderDialogOpen}
+          title="New Folder"
+          description="Organize chapters, figures, or styles into a folder."
+          placeholder="figures"
+          initialValue="figures"
+          confirmLabel="Create Folder"
+          onConfirm={(name) => onCreateFolder(name)}
+        />
+
+        <ConfirmActionDialog
+          open={Boolean(pendingDeleteFile)}
+          onOpenChange={(v) => !v && setPendingDeleteFile(null)}
+          title={`Delete "${pendingDeleteFile?.path ?? ''}"?`}
+          description="This file will be permanently removed from this LaTeX project."
+          confirmLabel="Delete File"
+          onConfirm={() => {
+            if (pendingDeleteFile) onDeleteFile(pendingDeleteFile)
+            setPendingDeleteFile(null)
+          }}
+        />
       </div>
     )
   }
@@ -740,11 +790,32 @@ export function LatexSidebarPanels({
         </div>
 
         <div className="mb-2 flex flex-wrap gap-1">
+          <button
+            type="button"
+            onClick={() => ocrInputRef.current?.click()}
+            className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/20"
+            title="Scan screenshot or photo of text/notes to LaTeX using local OCR"
+          >
+            <ImageIcon className="h-3 w-3" /> Img → LaTeX
+          </button>
+          <input
+            ref={ocrInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) void handleImageOcr(f)
+              e.target.value = ''
+            }}
+          />
           {[
+            { label: 'Auto-Abstract', prompt: 'Auto-generate a concise LaTeX abstract for my document' },
+            { label: 'Academic Polish', prompt: 'Improve the academic tone of my selected LaTeX text' },
+            { label: 'Fix Grammar', prompt: 'Fix grammar and unescaped LaTeX characters in my selection' },
+            { label: 'Explain', prompt: 'Explain the selected LaTeX formula or section' },
             { label: 'Table', prompt: 'Generate a booktabs LaTeX comparison table' },
             { label: 'Equation', prompt: 'Generate a numbered LaTeX equation' },
-            { label: 'Figure', prompt: 'Generate a LaTeX figure environment' },
-            { label: 'Polish', prompt: 'Improve the academic tone of my selected LaTeX text' },
           ].map((chip) => (
             <button
               key={chip.label}
