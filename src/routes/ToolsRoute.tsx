@@ -112,7 +112,7 @@ export default function ToolsRoute() {
       <header className="space-y-3">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-[12px] font-medium text-muted-foreground shadow-xs">
           <ShieldCheck className="size-3.5 text-primary" />
-          {TOOLS.length} free tools · no upload · open source
+          {TOOLS.filter((t) => t.id !== 'batch').length} free tools · no upload · open source
         </span>
         <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">All PDF Tools</h1>
         <p className="max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
