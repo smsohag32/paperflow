@@ -2,10 +2,11 @@ import * as React from 'react'
 import { createBrowserRouter, Navigate } from 'react-router'
 import { AppShell } from '@/app/layout/AppShell'
 import { SiteLayout } from '@/app/layout/SiteLayout'
+// The landing page is the main SEO entry point: bundle it eagerly so it renders without a loading step.
+import LandingRoute from '@/routes/LandingRoute'
 import { Skeleton } from '@/components/ui/misc'
 
 // Route-based code splitting: Dashboard stays tiny; heavy PDF/OCR/AI routes load on demand.
-const LandingRoute = React.lazy(() => import('@/routes/LandingRoute'))
 const DashboardRoute = React.lazy(() => import('@/routes/DashboardRoute'))
 const ToolsRoute = React.lazy(() => import('@/routes/ToolsRoute'))
 const WorkspaceRoute = React.lazy(() => import('@/routes/WorkspaceRoute'))
@@ -64,7 +65,7 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <SiteLayout />,
-    children: [{ index: true, element: wrap(LandingRoute) }],
+    children: [{ index: true, element: <LandingRoute /> }],
   },
   // The app itself: sidebar shell around the dashboard and every tool
   {
