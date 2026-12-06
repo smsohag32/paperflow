@@ -17,6 +17,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    // Read by scripts/prerender-seo.mjs to preload each page's chunk, then deleted.
+    manifest: true,
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {

@@ -93,7 +93,7 @@
 
 @theme inline {
   --font-sans:
-    'Inter', 'Noto Sans Bengali', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    'Inter', 'Inter Fallback', 'Noto Sans Bengali', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
@@ -166,6 +166,10 @@
 }
 
 @layer utilities {
+  /* Appears only if loading takes longer than ~250ms, so fast loads never flash a skeleton */
+  .pf-delayed-in {
+    animation: pf-delayed-in 0.3s ease 0.25s both;
+  }
   .page-shadow {
     box-shadow: var(--page-shadow);
   }
@@ -289,4 +293,12 @@ button{
 .katex .text,
 .katex .mord.text {
   font-family: var(--font-sans);
+}
+@keyframes pf-delayed-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

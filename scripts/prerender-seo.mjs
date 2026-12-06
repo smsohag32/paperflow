@@ -4,7 +4,7 @@
 // #root holds a crawlable H1, summary and tool links that React replaces on
 // mount. Vercel's `cleanUrls` serves dist/merge.html at /merge.
 // Also emits sitemap.xml and robots.txt.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -151,7 +151,9 @@ function head(path, r) {
     .join('\n    ')
 }
 
-// Crawlable fallback content. React replaces it as soon as the app mounts.
+// Crawlable fallback, styled as a branded loading screen by the critical CSS in
+// index.html (.pf-boot). It fades in only if the app takes >300ms to mount, and
+// React replaces it entirely on mount.
 function body(path, r) {
   const links = toolRoutes
     .filter(([p]) => p !== path)
@@ -159,22 +161,67 @@ function body(path, r) {
     .join('')
   const faq =
     path === '/'
-      ? `<section><h2>Frequently asked questions</h2>${seo.faq
-          .map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`)
+      ? `<section class="pf-boot-faq"><h2>Frequently asked questions</h2>${seo.faq
+          .map((f) => `<details><summary><h3>${esc(f.q)}</h3></summary><p>${esc(f.a)}</p></details>`)
           .join('')}</section>`
       : ''
-  return `<div style="max-width:960px;margin:0 auto;padding:48px 24px;line-height:1.6;opacity:.85">
-      <p><a href="/" style="font-weight:600;color:inherit;text-decoration:none">${esc(seo.siteName)}</a></p>
-      <h1 style="font-size:32px;line-height:1.2;font-weight:600">${esc(r.h1 || r.title)}</h1>
-      <p>${esc(r.description)}</p>
-      <nav aria-label="PDF tools"><h2 style="font-size:18px;font-weight:600">Free PDF tools</h2><ul>${
-        path === '/tools' ? '' : '<li><a href="/tools">All PDF tools</a></li>'
-      }${links}</ul></nav>${faq}
+  return `<div class="pf-boot">
+      <div class="pf-boot-progress" aria-hidden="true"></div>
+      <header class="pf-boot-header"><a class="pf-boot-brand" href="/"><img src="/favicon.svg" alt="" width="32" height="32" />${esc(seo.siteName)}</a></header>
+      <main class="pf-boot-main">
+        <p class="pf-boot-eyebrow">Free · Private · Open source</p>
+        <h1>${esc(r.h1 || r.title)}</h1>
+        <p class="pf-boot-lead">${esc(r.description)}</p>
+        <p class="pf-boot-status" role="status"><span class="pf-boot-spinner" aria-hidden="true"></span>Loading ${esc(seo.siteName)}…</p>
+        <nav aria-label="PDF tools"><h2>Free PDF tools</h2><ul>${
+          path === '/tools' ? '' : '<li><a href="/tools">All PDF tools</a></li>'
+        }${links}</ul></nav>${faq}
+      </main>
     </div>`
 }
 
+// Vite's manifest tells us which chunk (and its imports/CSS) each route needs.
+// Preloading them alongside the entry removes the loading step on reload.
+const manifestPath = join(dist, '.vite', 'manifest.json')
+const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {}
+const entryKey = Object.keys(manifest).find((k) => manifest[k].isEntry)
+const entryChunks = new Set()
+;(function collect(key) {
+  const c = manifest[key]
+  if (!c || entryChunks.has(c.file)) return
+  entryChunks.add(c.file)
+  ;(c.imports || []).forEach(collect)
+})(entryKey)
+
+function routeModuleKey(path) {
+  if (path === '/') return null // bundled eagerly with the entry
+  const name = path.slice(1).replace(/(^|-)(\w)/g, (_, __, ch) => ch.toUpperCase())
+  const key = `src/routes/${name}Route.tsx`
+  return manifest[key] ? key : null
+}
+
+function preloads(path) {
+  const key = routeModuleKey(path)
+  if (!key) return ''
+  const js = new Set()
+  const css = new Set()
+  ;(function walk(k) {
+    const c = manifest[k]
+    if (!c || js.has(c.file) || entryChunks.has(c.file)) return
+    js.add(c.file)
+    ;(c.css || []).forEach((f) => css.add(f))
+    ;(c.imports || []).forEach(walk)
+  })(key)
+  return [
+    ...[...js].map((f) => `<link rel="modulepreload" crossorigin href="/${f}" />`),
+    ...[...css].map((f) => `<link rel="stylesheet" crossorigin href="/${f}" />`),
+  ].join('\n    ')
+}
+
 function render(path, r) {
-  let html = template.replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, head(path, r))
+  const extra = preloads(path)
+  let html = template.replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, head(path, r) + (extra ? `
+    ${extra}` : ''))
   html = html.replace(/<!--prerender:start-->[\s\S]*?<!--prerender:end-->/, body(path, r))
   if (html === template) throw new Error('[prerender-seo] markers missing from dist/index.html')
   return html
@@ -198,5 +245,8 @@ ${indexable
 `
 writeFileSync(join(dist, 'sitemap.xml'), sitemap)
 writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`)
+
+// The manifest is a build artifact only; don't deploy it.
+rmSync(join(dist, '.vite'), { recursive: true, force: true })
 
 console.log(`[prerender-seo] ${routes.length} pages, ${indexable.length} in sitemap → ${SITE}`)

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Paginated } from '@/components/ui/pagination'
 import { TOOLS, type ToolCategory } from '@/app/config/tools'
 import { usePreferences } from '@/stores/preferences'
 import { useWorkspace } from '@/stores/workspace'
@@ -71,14 +72,10 @@ export default function DashboardRoute() {
   const uploadInputRef = React.useRef<HTMLInputElement>(null)
 
   const refresh = React.useCallback(async () => {
-    const [files, db, auto] = await Promise.all([
-      listLibraryFiles(8),
-      getDB(),
-      hasAutosaveFn(),
-    ])
+    const [files, db, auto] = await Promise.all([listLibraryFiles(1000), getDB(), hasAutosaveFn()])
     setRecentFiles(files)
     const projs = await db.getAllFromIndex('projects', 'byUpdated')
-    setProjects(projs.reverse().slice(0, 6))
+    setProjects(projs.reverse())
     setCanRestore(auto)
   }, [hasAutosaveFn])
 
@@ -257,7 +254,10 @@ export default function DashboardRoute() {
                 Multiple files are merged into one document. Non-PDF files are converted automatically.
               </p>
             </div>
-            <ul className="flex flex-wrap justify-center gap-1.5 md:justify-start" aria-label="Supported formats">
+            <ul
+              className="flex flex-wrap justify-center gap-1.5 md:justify-start"
+              aria-label="Supported formats"
+            >
               {FORMATS.map((f) => (
                 <li
                   key={f}
@@ -290,7 +290,8 @@ export default function DashboardRoute() {
               Tools
             </h2>
             <p className="text-sm text-muted-foreground">
-              {filteredTools.length} {filteredTools.length === 1 ? 'tool' : 'tools'} · pin the ones you use most
+              {filteredTools.length} {filteredTools.length === 1 ? 'tool' : 'tools'} · pin the ones you use
+              most
             </p>
           </div>
           <div
@@ -366,7 +367,10 @@ export default function DashboardRoute() {
                       )}
                     >
                       <Star
-                        className={cn('size-3.5', isFav ? 'fill-warning text-warning' : 'text-muted-foreground')}
+                        className={cn(
+                          'size-3.5',
+                          isFav ? 'fill-warning text-warning' : 'text-muted-foreground',
+                        )}
                       />
                     </button>
                     <ArrowUpRight className="size-4 text-muted-foreground/40 transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
@@ -375,7 +379,9 @@ export default function DashboardRoute() {
 
                 <div className="space-y-1.5">
                   <p className="text-[14.5px] font-semibold tracking-tight text-foreground">{tool.name}</p>
-                  <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{tool.description}</p>
+                  <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
+                    {tool.description}
+                  </p>
                 </div>
 
                 <span className="mt-auto text-[11px] font-semibold tracking-[0.06em] text-muted-foreground/70 uppercase">
@@ -394,9 +400,16 @@ export default function DashboardRoute() {
       </section>
 
       {/* Recent activity */}
-      <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm" aria-label="Recent activity">
+      <section
+        className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm"
+        aria-label="Recent activity"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-4">
-          <div role="tablist" aria-label="Activity" className="flex items-center gap-0.5 rounded-xl bg-secondary p-1">
+          <div
+            role="tablist"
+            aria-label="Activity"
+            className="flex items-center gap-0.5 rounded-xl bg-secondary p-1"
+          >
             <button
               type="button"
               role="tab"
@@ -419,7 +432,9 @@ export default function DashboardRoute() {
             >
               <FolderOpen className="size-3.5" />
               Saved Projects
-              {projects.length > 0 && <span className="text-muted-foreground tabular-nums">{projects.length}</span>}
+              {projects.length > 0 && (
+                <span className="text-muted-foreground tabular-nums">{projects.length}</span>
+              )}
             </button>
           </div>
 
@@ -440,41 +455,52 @@ export default function DashboardRoute() {
                 text="Files you open are stored privately in your browser and appear here."
               />
             ) : (
-              <ul>
-                {recentFiles.map((f) => (
-                  <li
-                    key={f.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openRecent(f.id)}
-                    onKeyDown={(e) => e.key === 'Enter' && openRecent(f.id)}
-                    className="group flex cursor-pointer items-center gap-4 rounded-[10px] px-3 py-3 transition-colors hover:bg-secondary/60"
-                  >
-                    <div className="flex h-10 w-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-primary shadow-xs">
-                      <FileText className="size-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-foreground">{f.name}</p>
-                      <p className="mt-0.5 text-[12.5px] text-muted-foreground tabular-nums">
-                        {formatBytes(f.size)}
-                        {f.pageCount ? ` · ${f.pageCount} pages` : ''}
-                      </p>
-                    </div>
-                    <span className="hidden shrink-0 text-[12.5px] text-muted-foreground sm:inline">
-                      {formatRelativeTime(f.lastOpenedAt)}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Remove ${f.name}`}
-                      className="opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
-                      onClick={(e) => removeRecent(f.id, e)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <Paginated
+                items={recentFiles}
+                pageSize={5}
+                pageSizeOptions={[5, 10, 20]}
+                storageKey="dashboard-recent"
+                itemLabel="documents"
+                className="px-2 pb-2"
+              >
+                {(pageFiles) => (
+                  <ul>
+                    {pageFiles.map((f) => (
+                      <li
+                        key={f.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openRecent(f.id)}
+                        onKeyDown={(e) => e.key === 'Enter' && openRecent(f.id)}
+                        className="group flex cursor-pointer items-center gap-4 rounded-[10px] px-3 py-3 transition-colors hover:bg-secondary/60"
+                      >
+                        <div className="flex h-10 w-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-primary shadow-xs">
+                          <FileText className="size-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-foreground">{f.name}</p>
+                          <p className="mt-0.5 text-[12.5px] text-muted-foreground tabular-nums">
+                            {formatBytes(f.size)}
+                            {f.pageCount ? ` · ${f.pageCount} pages` : ''}
+                          </p>
+                        </div>
+                        <span className="hidden shrink-0 text-[12.5px] text-muted-foreground sm:inline">
+                          {formatRelativeTime(f.lastOpenedAt)}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Remove ${f.name}`}
+                          className="opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                          onClick={(e) => removeRecent(f.id, e)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Paginated>
             )
           ) : projects.length === 0 ? (
             <EmptyState
@@ -483,32 +509,43 @@ export default function DashboardRoute() {
               text="Save a snapshot from the PDF Workspace to pick up your annotations anytime."
             />
           ) : (
-            <ul>
-              {projects.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await loadSavedProject(p.id)
-                        navigate('/workspace')
-                      } catch (e) {
-                        toast.error(e instanceof Error ? e.message : 'Failed to load project')
-                      }
-                    }}
-                    className="flex w-full items-center gap-4 rounded-[10px] px-3 py-3 text-left transition-colors hover:bg-secondary/60"
-                  >
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary text-foreground/70 ring-1 ring-border/60">
-                      <FolderOpen className="size-4" />
-                    </div>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
-                    <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-                      {p.pageCount} pages
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <Paginated
+              items={projects}
+              pageSize={5}
+              pageSizeOptions={[5, 10, 20]}
+              storageKey="dashboard-projects"
+              itemLabel="projects"
+              className="px-2 pb-2"
+            >
+              {(pageProjects) => (
+                <ul>
+                  {pageProjects.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await loadSavedProject(p.id)
+                            navigate('/workspace')
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : 'Failed to load project')
+                          }
+                        }}
+                        className="flex w-full items-center gap-4 rounded-[10px] px-3 py-3 text-left transition-colors hover:bg-secondary/60"
+                      >
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary text-foreground/70 ring-1 ring-border/60">
+                          <FolderOpen className="size-4" />
+                        </div>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                        <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
+                          {p.pageCount} pages
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Paginated>
           )}
         </div>
       </section>

@@ -49,6 +49,7 @@ import {
 import { downloadBlob } from '@/lib/utils/download'
 import { baseName } from '@/lib/utils/format'
 import { cn } from '@/lib/utils/cn'
+import { Paginated } from '@/components/ui/pagination'
 
 type ViewMode = 'preview' | 'split' | 'source'
 type ReadingWidth = 'narrow' | 'comfortable' | 'wide'
@@ -232,7 +233,12 @@ export default function MarkdownRoute() {
     if (openingFromHub) setIsFullscreen(true)
   }
 
-  const openNewDoc = (initialName = 'untitled.md', initialContent = '', mode: ViewMode = 'split', markSaved = false) => {
+  const openNewDoc = (
+    initialName = 'untitled.md',
+    initialContent = '',
+    mode: ViewMode = 'split',
+    markSaved = false,
+  ) => {
     if (activeId) flushActiveDoc()
     const now = Date.now()
     const newDoc: SavedMarkdownDoc = {
@@ -474,7 +480,9 @@ export default function MarkdownRoute() {
   const sidebarDocs = React.useMemo(() => {
     const q = sidebarSearch.trim().toLowerCase()
     if (!q) return savedDocs
-    return savedDocs.filter((d) => d.fileName.toLowerCase().includes(q) || d.content.toLowerCase().includes(q))
+    return savedDocs.filter(
+      (d) => d.fileName.toLowerCase().includes(q) || d.content.toLowerCase().includes(q),
+    )
   }, [savedDocs, sidebarSearch])
 
   const openTabs = React.useMemo(() => {
@@ -529,7 +537,9 @@ export default function MarkdownRoute() {
             <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-card px-10 py-8 shadow-lg">
               <FileCode2 className="size-10 text-primary" />
               <p className="text-base font-semibold">Drop one or multiple .md files to open</p>
-              <p className="text-xs text-muted-foreground">Rendered locally — files never leave your device</p>
+              <p className="text-xs text-muted-foreground">
+                Rendered locally — files never leave your device
+              </p>
             </div>
           </div>
         )}
@@ -542,7 +552,8 @@ export default function MarkdownRoute() {
               <Badge variant="primary">Multi-File &amp; Live Preview</Badge>
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Open one or multiple <code>.md</code> files at once, switch between tabs, or reopen your saved files below.
+              Open one or multiple <code>.md</code> files at once, switch between tabs, or reopen your saved
+              files below.
             </p>
           </div>
           <Button size="sm" onClick={() => openNewDoc('untitled.md', '', 'split', false)}>
@@ -552,7 +563,9 @@ export default function MarkdownRoute() {
 
         {/* Top Action Boxes */}
         <section className="space-y-2.5">
-          <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Quick Start</h2>
+          <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+            Quick Start
+          </h2>
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
             {/* Primary Open .md Action Box (supports multiple files) */}
             <button
@@ -671,8 +684,8 @@ export default function MarkdownRoute() {
                 </div>
                 <p className="text-sm font-medium">No recent Markdown files yet</p>
                 <p className="max-w-md text-xs text-muted-foreground">
-                  Open one or multiple <code>.md</code> files or create a new document above. Everything you open or
-                  save appears here automatically.
+                  Open one or multiple <code>.md</code> files or create a new document above. Everything you
+                  open or save appears here automatically.
                 </p>
               </CardContent>
             </Card>
@@ -683,90 +696,104 @@ export default function MarkdownRoute() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredSavedDocs.map((item) => {
-                const snippet = markdownToPlainText(item.content).replace(/\s+/g, ' ').trim()
-                const words = countWords(item.content)
-                const mins = Math.max(1, Math.round(words / 200))
+            <Paginated
+              items={filteredSavedDocs}
+              pageSize={12}
+              pageSizeOptions={[12, 24, 48]}
+              resetKey={`${hubFilter}|${hubSearch}`}
+              storageKey="markdown-files"
+              itemLabel="files"
+            >
+              {(pageDocs) => (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {pageDocs.map((item) => {
+                    const snippet = markdownToPlainText(item.content).replace(/\s+/g, ' ').trim()
+                    const words = countWords(item.content)
+                    const mins = Math.max(1, Math.round(words / 200))
 
-                return (
-                  <div
-                    key={item.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openSavedDoc(item)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        openSavedDoc(item)
-                      }
-                    }}
-                    className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#007acc]/12 text-[#007acc] dark:bg-[#3794ff]/15 dark:text-[#3794ff]">
-                            <FileCode2 className="size-4" />
+                    return (
+                      <div
+                        key={item.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openSavedDoc(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            openSavedDoc(item)
+                          }
+                        }}
+                        className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#007acc]/12 text-[#007acc] dark:bg-[#3794ff]/15 dark:text-[#3794ff]">
+                                <FileCode2 className="size-4" />
+                              </div>
+                              <h3 className="truncate font-mono text-xs font-semibold text-foreground group-hover:text-primary">
+                                {item.fileName}
+                              </h3>
+                            </div>
+                            <Badge
+                              variant={item.saved ? 'success' : 'outline'}
+                              className="shrink-0 text-[10px]"
+                            >
+                              {item.saved ? 'Saved' : 'Draft'}
+                            </Badge>
                           </div>
-                          <h3 className="truncate font-mono text-xs font-semibold text-foreground group-hover:text-primary">
-                            {item.fileName}
-                          </h3>
+
+                          <p className="line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-muted-foreground">
+                            {snippet || 'Empty Markdown document — click to start writing…'}
+                          </p>
                         </div>
-                        <Badge variant={item.saved ? 'success' : 'outline'} className="shrink-0 text-[10px]">
-                          {item.saved ? 'Saved' : 'Draft'}
-                        </Badge>
-                      </div>
 
-                      <p className="line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-muted-foreground">
-                        {snippet || 'Empty Markdown document — click to start writing…'}
-                      </p>
-                    </div>
-
-                    <div className="mt-3.5 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
-                      <span className="truncate tabular-nums">
-                        {words} words · {mins}m · {formatRelativeTime(item.updatedAt)}
-                      </span>
-                      <div className="flex items-center gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          title="Download .md"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleExportMd(item.fileName, item.content)
-                          }}
-                        >
-                          <Download className="size-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          title="Duplicate"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleDuplicateDoc(item)
-                          }}
-                        >
-                          <Copy className="size-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          title="Delete"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleDeleteDoc(item)
-                          }}
-                        >
-                          <Trash2 className="size-3.5 text-destructive" />
-                        </Button>
+                        <div className="mt-3.5 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
+                          <span className="truncate tabular-nums">
+                            {words} words · {mins}m · {formatRelativeTime(item.updatedAt)}
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              title="Download .md"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleExportMd(item.fileName, item.content)
+                              }}
+                            >
+                              <Download className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              title="Duplicate"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDuplicateDoc(item)
+                              }}
+                            >
+                              <Copy className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              title="Delete"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDeleteDoc(item)
+                              }}
+                            >
+                              <Trash2 className="size-3.5 text-destructive" />
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+                    )
+                  })}
+                </div>
+              )}
+            </Paginated>
           )}
         </section>
       </div>
@@ -914,7 +941,11 @@ export default function MarkdownRoute() {
             onClick={() => setShowFilesSidebar((v) => !v)}
             title="Toggle Files list"
           >
-            {showFilesSidebar ? <PanelLeftClose className="size-3.5" /> : <PanelLeftOpen className="size-3.5" />}
+            {showFilesSidebar ? (
+              <PanelLeftClose className="size-3.5" />
+            ) : (
+              <PanelLeftOpen className="size-3.5" />
+            )}
           </Button>
 
           {/* Prev / Next File Navigation */}
@@ -998,7 +1029,11 @@ export default function MarkdownRoute() {
             onClick={() => triggerCopy(content, 'md', 'raw Markdown')}
             title="Copy raw Markdown source"
           >
-            {copiedKey === 'md' ? <Check className="size-3 text-success" /> : <FileCode2 className="size-3" />}
+            {copiedKey === 'md' ? (
+              <Check className="size-3 text-success" />
+            ) : (
+              <FileCode2 className="size-3" />
+            )}
             <span className="hidden lg:inline">Copy MD</span>
           </Button>
 
@@ -1012,7 +1047,9 @@ export default function MarkdownRoute() {
                 onClick={() => setFontSize(sz)}
                 className={cn(
                   'rounded px-1.5 py-0.5 text-[10px] font-medium uppercase',
-                  fontSize === sz ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
+                  fontSize === sz
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {sz}
@@ -1035,7 +1072,9 @@ export default function MarkdownRoute() {
                 onClick={() => setReadingWidth(w.id)}
                 className={cn(
                   'rounded px-1.5 py-0.5 text-[10px] font-medium',
-                  readingWidth === w.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
+                  readingWidth === w.id
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {w.label}
@@ -1240,7 +1279,11 @@ export default function MarkdownRoute() {
                   onClick={() => triggerCopy(content, 'source-bar', 'Markdown source')}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 whitespace-nowrap hover:bg-secondary hover:text-foreground disabled:opacity-40"
                 >
-                  {copiedKey === 'source-bar' ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                  {copiedKey === 'source-bar' ? (
+                    <Check className="size-3 text-success" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
                   Copy Source
                 </button>
               </div>
@@ -1266,7 +1309,9 @@ export default function MarkdownRoute() {
                     }
                   }}
                   spellCheck={false}
-                  placeholder={'# Start typing or paste Markdown here...\n\nOr drop one or multiple .md files anywhere on this window.'}
+                  placeholder={
+                    '# Start typing or paste Markdown here...\n\nOr drop one or multiple .md files anywhere on this window.'
+                  }
                   className="h-full w-full flex-1 resize-none overflow-y-auto bg-transparent px-4 py-4 font-mono text-[13px] leading-[1.6] text-foreground outline-none scrollbar-thin"
                 />
               </div>
@@ -1302,7 +1347,11 @@ export default function MarkdownRoute() {
                   onClick={() => triggerCopy(markdownToPlainText(content), 'preview-bar', 'preview text')}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 whitespace-nowrap hover:bg-secondary hover:text-foreground disabled:opacity-40"
                 >
-                  {copiedKey === 'preview-bar' ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                  {copiedKey === 'preview-bar' ? (
+                    <Check className="size-3 text-success" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
                   Copy Preview
                 </button>
               </div>
@@ -1321,7 +1370,8 @@ export default function MarkdownRoute() {
                       </div>
                       <p className="text-sm font-medium text-foreground">Live Markdown Preview</p>
                       <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                        Start writing or pasting Markdown on the left, or drop multiple <code>.md</code> files here.
+                        Start writing or pasting Markdown on the left, or drop multiple <code>.md</code> files
+                        here.
                       </p>
                       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                         <Button size="xs" variant="default" onClick={() => fileInputRef.current?.click()}>
@@ -1381,7 +1431,10 @@ export default function MarkdownRoute() {
                 </span>
               )}
             </div>
-            <nav aria-label="Document outline" className="flex-1 space-y-0.5 overflow-y-auto p-2 scrollbar-thin">
+            <nav
+              aria-label="Document outline"
+              className="flex-1 space-y-0.5 overflow-y-auto p-2 scrollbar-thin"
+            >
               {doc.headings.length > 0 ? (
                 doc.headings.map((h) => (
                   <button

@@ -113,6 +113,7 @@ import type { StoredProject, StoredSignature } from '@/lib/storage/db'
 import type { LibraryFile } from '@/types/common'
 import type { EditorTool, FontFamily, WorkspacePage } from '@/types/workspace'
 import { cn } from '@/lib/utils/cn'
+import { Paginated } from '@/components/ui/pagination'
 
 function SortableThumb({
   page,
@@ -141,7 +142,9 @@ function SortableThumb({
   onInsertBlank: () => void
   canDelete: boolean
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: page.id })
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: page.id,
+  })
 
   return (
     <ContextMenu>
@@ -176,7 +179,9 @@ function SortableThumb({
               {index + 1}
             </span>
             {page.annotations.length > 0 && (
-              <span className="rounded bg-primary/15 px-1 text-[10px] text-primary">{page.annotations.length}</span>
+              <span className="rounded bg-primary/15 px-1 text-[10px] text-primary">
+                {page.annotations.length}
+              </span>
             )}
           </div>
         </div>
@@ -293,8 +298,12 @@ export default function WorkspaceRoute() {
   const [recentFiles, setRecentFiles] = React.useState<LibraryFile[]>([])
 
   const refreshSavedList = React.useCallback(() => {
-    listSavedProjects(16).then(setSavedProjects).catch(() => {})
-    listLibraryFiles(12).then(setRecentFiles).catch(() => {})
+    listSavedProjects(16)
+      .then(setSavedProjects)
+      .catch(() => {})
+    listLibraryFiles(12)
+      .then(setRecentFiles)
+      .catch(() => {})
   }, [])
 
   React.useEffect(() => {
@@ -304,11 +313,15 @@ export default function WorkspaceRoute() {
   React.useEffect(() => {
     if (selectedAnnotationId) setPanelTab('element')
   }, [selectedAnnotationId])
-  const [pwPrompt, setPwPrompt] = React.useState<{ file: File; append?: boolean; error?: string } | null>(null)
+  const [pwPrompt, setPwPrompt] = React.useState<{ file: File; append?: boolean; error?: string } | null>(
+    null,
+  )
   const [searchOpen, setSearchOpen] = React.useState(false)
   const [pageJump, setPageJump] = React.useState('')
   const [searchQuery, setSearchQuery] = React.useState('')
-  const [searchMatches, setSearchMatches] = React.useState<{ pageIndex: number; count: number; snippet: string }[]>([])
+  const [searchMatches, setSearchMatches] = React.useState<
+    { pageIndex: number; count: number; snippet: string }[]
+  >([])
   const [matchCursor, setMatchCursor] = React.useState(0)
   const [searching, setSearching] = React.useState(false)
   const searchInputRef = React.useRef<HTMLInputElement>(null)
@@ -354,10 +367,17 @@ export default function WorkspaceRoute() {
   )
 
   React.useEffect(() => {
-    listSignaturePresets().then(setSignatures).catch(() => {})
+    listSignaturePresets()
+      .then(setSignatures)
+      .catch(() => {})
   }, [])
 
-  const activePageIndex = doc ? Math.max(0, doc.pages.findIndex((p) => p.id === activePageId)) : 0
+  const activePageIndex = doc
+    ? Math.max(
+        0,
+        doc.pages.findIndex((p) => p.id === activePageId),
+      )
+    : 0
   const activePage = doc?.pages[activePageIndex] ?? null
   const selectedAnn = activePage?.annotations.find((a) => a.id === selectedAnnotationId) ?? null
   const profile = useProfile()
@@ -510,7 +530,8 @@ export default function WorkspaceRoute() {
     if (!doc) return
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
-      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      const typing =
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       const mod = e.ctrlKey || e.metaKey
 
       if (mod && e.key.toLowerCase() === 's') {
@@ -556,7 +577,8 @@ export default function WorkspaceRoute() {
         const el = centerRef.current
         if (!el) return
         const goingDown = e.key === 'ArrowDown' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)
-        const step = e.key === 'ArrowDown' || e.key === 'ArrowUp' ? 110 : Math.max(240, el.clientHeight * 0.85)
+        const step =
+          e.key === 'ArrowDown' || e.key === 'ArrowUp' ? 110 : Math.max(240, el.clientHeight * 0.85)
         e.preventDefault()
         el.scrollBy({ top: goingDown ? step : -step, behavior: 'smooth' })
       }
@@ -772,13 +794,19 @@ export default function WorkspaceRoute() {
 
     const savedNames = new Set(savedProjects.map((p) => p.name.toLowerCase()))
     const uniqueRecentFiles = recentFiles.filter((f) => !savedNames.has(f.name.toLowerCase()))
+    // One list so saved projects (first) and recent files paginate together.
+    const libraryItems = [
+      ...savedProjects.map((item) => ({ kind: 'project' as const, item })),
+      ...uniqueRecentFiles.map((item) => ({ kind: 'file' as const, item })),
+    ]
 
     return (
       <div className="flex w-full flex-col gap-6 px-4 py-8 md:px-6 lg:px-8">
         <div className="space-y-1 text-center">
           <h1 className="text-xl font-semibold tracking-tight">PDF Workspace</h1>
           <p className="text-sm text-muted-foreground">
-            Open a PDF to reorganize pages, add annotations, signatures, watermarks, page numbers, or permanent redactions.
+            Open a PDF to reorganize pages, add annotations, signatures, watermarks, page numbers, or
+            permanent redactions.
           </p>
         </div>
         <FileDropzone
@@ -789,145 +817,159 @@ export default function WorkspaceRoute() {
           description="Select 1 file to open it directly, or multiple files to auto-convert & merge them into one Workspace"
         />
 
-        {(savedProjects.length > 0 || uniqueRecentFiles.length > 0) && (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {savedProjects.map((proj) => (
-              <div
-                key={proj.id}
-                role="button"
-                tabIndex={0}
-                onClick={async () => {
-                  try {
-                    await loadSavedProject(proj.id)
-                    toast.success(`Opened "${proj.name}"`)
-                  } catch (e) {
-                    toast.error(e instanceof Error ? e.message : 'Could not open saved project')
-                  }
-                }}
-                onKeyDown={async (e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    try {
-                      await loadSavedProject(proj.id)
-                      toast.success(`Opened "${proj.name}"`)
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : 'Could not open saved project')
-                    }
-                  }
-                }}
-                className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                      <FileText className="size-4.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
-                        {proj.name}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                        {proj.pageCount} {proj.pageCount === 1 ? 'page' : 'pages'}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="success" className="shrink-0 text-[10px]">
-                    Saved
-                  </Badge>
-                </div>
+        {libraryItems.length > 0 && (
+          <Paginated
+            items={libraryItems}
+            pageSize={12}
+            pageSizeOptions={[12, 24, 48]}
+            storageKey="workspace-library"
+            itemLabel="documents"
+          >
+            {(pageItems) => (
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {pageItems
+                  .flatMap((x) => (x.kind === 'project' ? [x.item] : []))
+                  .map((proj) => (
+                    <div
+                      key={proj.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={async () => {
+                        try {
+                          await loadSavedProject(proj.id)
+                          toast.success(`Opened "${proj.name}"`)
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : 'Could not open saved project')
+                        }
+                      }}
+                      onKeyDown={async (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          try {
+                            await loadSavedProject(proj.id)
+                            toast.success(`Opened "${proj.name}"`)
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : 'Could not open saved project')
+                          }
+                        }
+                      }}
+                      className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                            <FileText className="size-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
+                              {proj.name}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                              {proj.pageCount} {proj.pageCount === 1 ? 'page' : 'pages'}
+                            </p>
+                          </div>
+                        </div>
+                        <Badge variant="success" className="shrink-0 text-[10px]">
+                          Saved
+                        </Badge>
+                      </div>
 
-                <div className="mt-4 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Clock className="size-3" />
-                    {formatAgo(proj.updatedAt)}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    title="Delete saved project"
-                    onClick={async (e) => {
-                      e.stopPropagation()
-                      await deleteSavedProject(proj.id)
-                      refreshSavedList()
-                      toast.info(`Deleted "${proj.name}"`)
-                    }}
-                  >
-                    <Trash2 className="size-3.5 text-destructive" />
-                  </Button>
-                </div>
+                      <div className="mt-4 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <Clock className="size-3" />
+                          {formatAgo(proj.updatedAt)}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          title="Delete saved project"
+                          onClick={async (e) => {
+                            e.stopPropagation()
+                            await deleteSavedProject(proj.id)
+                            refreshSavedList()
+                            toast.info(`Deleted "${proj.name}"`)
+                          }}
+                        >
+                          <Trash2 className="size-3.5 text-destructive" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+
+                {pageItems
+                  .flatMap((x) => (x.kind === 'file' ? [x.item] : []))
+                  .map((f) => (
+                    <div
+                      key={f.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={async () => {
+                        try {
+                          const loaded = await getLibraryFile(f.id)
+                          if (!loaded) {
+                            toast.error('File is no longer in local storage')
+                            refreshSavedList()
+                            return
+                          }
+                          await openFile(loaded.file, { existingSourceId: f.id })
+                          toast.success(`Opened ${f.name}`)
+                        } catch (e) {
+                          toast.error(e instanceof Error ? e.message : 'Could not open file')
+                        }
+                      }}
+                      onKeyDown={async (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          const loaded = await getLibraryFile(f.id)
+                          if (loaded) await openFile(loaded.file, { existingSourceId: f.id })
+                        }
+                      }}
+                      className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground transition-colors group-hover:bg-primary/12 group-hover:text-primary">
+                            <FileText className="size-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
+                              {f.name}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                              {formatBytes(f.size)}
+                              {f.pageCount ? ` · ${f.pageCount} ${f.pageCount === 1 ? 'page' : 'pages'}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          Recent
+                        </Badge>
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <Clock className="size-3" />
+                          {formatAgo(f.lastOpenedAt)}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          title="Remove from recent"
+                          onClick={async (e) => {
+                            e.stopPropagation()
+                            await deleteLibraryFile(f.id)
+                            refreshSavedList()
+                            toast.info(`Removed "${f.name}"`)
+                          }}
+                        >
+                          <Trash2 className="size-3.5 text-destructive" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
               </div>
-            ))}
-
-            {uniqueRecentFiles.map((f) => (
-              <div
-                key={f.id}
-                role="button"
-                tabIndex={0}
-                onClick={async () => {
-                  try {
-                    const loaded = await getLibraryFile(f.id)
-                    if (!loaded) {
-                      toast.error('File is no longer in local storage')
-                      refreshSavedList()
-                      return
-                    }
-                    await openFile(loaded.file, { existingSourceId: f.id })
-                    toast.success(`Opened ${f.name}`)
-                  } catch (e) {
-                    toast.error(e instanceof Error ? e.message : 'Could not open file')
-                  }
-                }}
-                onKeyDown={async (e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    const loaded = await getLibraryFile(f.id)
-                    if (loaded) await openFile(loaded.file, { existingSourceId: f.id })
-                  }
-                }}
-                className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground transition-colors group-hover:bg-primary/12 group-hover:text-primary">
-                      <FileText className="size-4.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-foreground group-hover:text-primary">
-                        {f.name}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                        {formatBytes(f.size)}
-                        {f.pageCount ? ` · ${f.pageCount} ${f.pageCount === 1 ? 'page' : 'pages'}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="shrink-0 text-[10px]">
-                    Recent
-                  </Badge>
-                </div>
-
-                <div className="mt-4 flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Clock className="size-3" />
-                    {formatAgo(f.lastOpenedAt)}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    title="Remove from recent"
-                    onClick={async (e) => {
-                      e.stopPropagation()
-                      await deleteLibraryFile(f.id)
-                      refreshSavedList()
-                      toast.info(`Removed "${f.name}"`)
-                    }}
-                  >
-                    <Trash2 className="size-3.5 text-destructive" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+            )}
+          </Paginated>
         )}
 
         <PasswordDialog
@@ -942,7 +984,11 @@ export default function WorkspaceRoute() {
   }
 
   const PropertiesContent = () => (
-    <Tabs value={panelTab} onValueChange={(v) => setPanelTab(v as 'element' | 'page' | 'doc')} className="flex h-full flex-col">
+    <Tabs
+      value={panelTab}
+      onValueChange={(v) => setPanelTab(v as 'element' | 'page' | 'doc')}
+      className="flex h-full flex-col"
+    >
       <TabsList className="mx-3 mt-3 w-[calc(100%-1.5rem)]">
         <TabsTrigger value="element">Element</TabsTrigger>
         <TabsTrigger value="page">Page</TabsTrigger>
@@ -1004,7 +1050,9 @@ export default function WorkspaceRoute() {
                   <SimpleSelect
                     size="sm"
                     value={selectedAnn.fontFamily}
-                    onValueChange={(v) => updateAnnotation(activePage.id, selectedAnn.id, { fontFamily: v as FontFamily })}
+                    onValueChange={(v) =>
+                      updateAnnotation(activePage.id, selectedAnn.id, { fontFamily: v as FontFamily })
+                    }
                     options={[
                       { value: 'Helvetica', label: 'Sans' },
                       { value: 'TimesRoman', label: 'Serif' },
@@ -1035,14 +1083,18 @@ export default function WorkspaceRoute() {
                   <Button
                     size="xs"
                     variant={selectedAnn.bold ? 'default' : 'outline'}
-                    onClick={() => updateAnnotation(activePage.id, selectedAnn.id, { bold: !selectedAnn.bold })}
+                    onClick={() =>
+                      updateAnnotation(activePage.id, selectedAnn.id, { bold: !selectedAnn.bold })
+                    }
                   >
                     B
                   </Button>
                   <Button
                     size="xs"
                     variant={selectedAnn.italic ? 'default' : 'outline'}
-                    onClick={() => updateAnnotation(activePage.id, selectedAnn.id, { italic: !selectedAnn.italic })}
+                    onClick={() =>
+                      updateAnnotation(activePage.id, selectedAnn.id, { italic: !selectedAnn.italic })
+                    }
                   >
                     I
                   </Button>
@@ -1059,7 +1111,9 @@ export default function WorkspaceRoute() {
                     type="color"
                     aria-label="Text color"
                     value={selectedAnn.color}
-                    onChange={(e) => updateAnnotation(activePage.id, selectedAnn.id, { color: e.target.value })}
+                    onChange={(e) =>
+                      updateAnnotation(activePage.id, selectedAnn.id, { color: e.target.value })
+                    }
                     className="ml-auto h-7 w-9 cursor-pointer rounded border"
                   />
                 </div>
@@ -1176,7 +1230,11 @@ export default function WorkspaceRoute() {
                     key={st.label}
                     type="button"
                     onClick={() => handlePlaceStamp(st)}
-                    style={{ color: st.color, borderColor: `${st.color}55`, backgroundColor: `${st.bgColor}66` }}
+                    style={{
+                      color: st.color,
+                      borderColor: `${st.color}55`,
+                      backgroundColor: `${st.bgColor}66`,
+                    }}
                     className="rounded-md border px-2 py-1 text-[10px] font-bold tracking-wider transition-transform hover:scale-[1.02] active:scale-[0.98]"
                   >
                     {st.label}
@@ -1221,16 +1279,15 @@ export default function WorkspaceRoute() {
                 Page {activePageIndex + 1} of {doc.pages.length}
               </p>
               <p className="text-xs text-muted-foreground">
-                {Math.round(activePage.width)} × {Math.round(activePage.height)} pt · Rotation {activePage.rotation}°
+                {Math.round(activePage.width)} × {Math.round(activePage.height)} pt · Rotation{' '}
+                {activePage.rotation}°
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  rotatePages(selectedPageIds.length ? selectedPageIds : [activePage.id], 90)
-                }
+                onClick={() => rotatePages(selectedPageIds.length ? selectedPageIds : [activePage.id], 90)}
               >
                 <RotateCw className="size-3.5" /> Rotate 90°
               </Button>
@@ -1244,9 +1301,7 @@ export default function WorkspaceRoute() {
                 variant="outline"
                 size="sm"
                 disabled={doc.pages.length <= 1}
-                onClick={() =>
-                  deletePages(selectedPageIds.length ? selectedPageIds : [activePage.id])
-                }
+                onClick={() => deletePages(selectedPageIds.length ? selectedPageIds : [activePage.id])}
               >
                 <Trash2 className="size-3.5 text-destructive" /> Delete
               </Button>
@@ -1333,7 +1388,12 @@ export default function WorkspaceRoute() {
                   variant="outline"
                   size="xs"
                   className="w-full"
-                  onClick={() => setCrop(doc.pages.map((p) => p.id), activePage.crop)}
+                  onClick={() =>
+                    setCrop(
+                      doc.pages.map((p) => p.id),
+                      activePage.crop,
+                    )
+                  }
                 >
                   Apply crop to all pages
                 </Button>
@@ -1341,8 +1401,8 @@ export default function WorkspaceRoute() {
             </div>
             <Separator />
             <div className="rounded-lg border bg-secondary/40 p-2.5 text-[11px] text-muted-foreground">
-              Annotations are stored as clean overlays on top of the PDF. Redaction boxes permanently rasterize &amp;
-              burn out underlying text on export.
+              Annotations are stored as clean overlays on top of the PDF. Redaction boxes permanently
+              rasterize &amp; burn out underlying text on export.
             </div>
           </>
         )}
@@ -1353,7 +1413,11 @@ export default function WorkspaceRoute() {
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <Label className="flex items-center gap-1.5">
-              {readingMode === 'normal' ? <Sun className="size-3.5 text-amber-500" /> : <Moon className="size-3.5 text-primary" />}
+              {readingMode === 'normal' ? (
+                <Sun className="size-3.5 text-amber-500" />
+              ) : (
+                <Moon className="size-3.5 text-primary" />
+              )}
               Dark Mode / Invert PDF
             </Label>
             {readingMode !== 'normal' && (
@@ -1702,7 +1766,13 @@ export default function WorkspaceRoute() {
           <Button variant="ghost" size="xs" className="hidden sm:inline-flex" onClick={fitPage}>
             Fit P
           </Button>
-          <Tip label={readingMode === 'normal' ? 'Night Read / Invert PDF' : `Color Mode: ${PDF_READING_MODES[readingMode].label} (Click for Normal)`}>
+          <Tip
+            label={
+              readingMode === 'normal'
+                ? 'Night Read / Invert PDF'
+                : `Color Mode: ${PDF_READING_MODES[readingMode].label} (Click for Normal)`
+            }
+          >
             <Button
               variant={readingMode !== 'normal' ? 'secondary' : 'ghost'}
               size="icon-sm"
@@ -1782,12 +1852,23 @@ export default function WorkspaceRoute() {
             {searchMatches.length > 0 && (
               <>
                 <span className="text-muted-foreground tabular-nums">
-                  Page {searchMatches[matchCursor].pageIndex + 1} ({matchCursor + 1}/{searchMatches.length} pages)
+                  Page {searchMatches[matchCursor].pageIndex + 1} ({matchCursor + 1}/{searchMatches.length}{' '}
+                  pages)
                 </span>
-                <Button variant="ghost" size="icon-xs" onClick={() => stepSearchMatch(-1)} aria-label="Previous match">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => stepSearchMatch(-1)}
+                  aria-label="Previous match"
+                >
                   <ChevronLeft className="size-3.5" />
                 </Button>
-                <Button variant="ghost" size="icon-xs" onClick={() => stepSearchMatch(1)} aria-label="Next match">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => stepSearchMatch(1)}
+                  aria-label="Next match"
+                >
                   <ChevronRight className="size-3.5" />
                 </Button>
               </>

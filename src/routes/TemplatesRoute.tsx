@@ -74,6 +74,7 @@ import { addHistory } from '@/lib/storage/repo'
 import { useWorkspace } from '@/stores/workspace'
 import type { StoredSignature } from '@/lib/storage/db'
 import { cn } from '@/lib/utils/cn'
+import { Paginated } from '@/components/ui/pagination'
 
 const TEMPLATE_TABS: {
   id: TemplateKind
@@ -154,7 +155,9 @@ export default function TemplatesRoute() {
   const jsonInputRef = React.useRef<HTMLInputElement>(null)
 
   React.useEffect(() => {
-    listSignaturePresets().then(setSignatures).catch(() => {})
+    listSignaturePresets()
+      .then(setSignatures)
+      .catch(() => {})
   }, [])
 
   // Open a brand-new project when clicking one of the 4 boxes on the Hub
@@ -211,7 +214,19 @@ export default function TemplatesRoute() {
         letterhead,
       }
     },
-    [activeId, kind, invoice, resume, certificate, letterhead, titleManuallyEdited, projectTitle, isSaved, createdAt, theme],
+    [
+      activeId,
+      kind,
+      invoice,
+      resume,
+      certificate,
+      letterhead,
+      titleManuallyEdited,
+      projectTitle,
+      isSaved,
+      createdAt,
+      theme,
+    ],
   )
 
   // Auto-save active project cleanly into Recent Projects whenever edited
@@ -264,11 +279,19 @@ export default function TemplatesRoute() {
     if (kind === 'certificate') {
       const bytes = await generateCertificatePdf(certificate, theme)
       const slug = (certificate.recipientName || 'certificate').trim().replace(/\s+/g, '-').toLowerCase()
-      return { bytes, filename: `${slug}-certificate.pdf`, title: `Generated Certificate (${certificate.recipientName})` }
+      return {
+        bytes,
+        filename: `${slug}-certificate.pdf`,
+        title: `Generated Certificate (${certificate.recipientName})`,
+      }
     }
     const bytes = await generateLetterheadPdf(letterhead, theme)
     const slug = (letterhead.companyName || 'letterhead').trim().replace(/\s+/g, '-').toLowerCase()
-    return { bytes, filename: `${slug}-letter.pdf`, title: `Generated Letterhead (${letterhead.companyName})` }
+    return {
+      bytes,
+      filename: `${slug}-letter.pdf`,
+      title: `Generated Letterhead (${letterhead.companyName})`,
+    }
   }
 
   const handleDownloadPdf = async () => {
@@ -489,8 +512,8 @@ export default function TemplatesRoute() {
                 </div>
                 <p className="text-sm font-medium">No recent projects yet</p>
                 <p className="max-w-md text-xs text-muted-foreground">
-                  Click any template box above to create your first Invoice, Resume, Certificate, or Letterhead.
-                  Every edit is automatically saved here as a draft so you can reopen it anytime.
+                  Click any template box above to create your first Invoice, Resume, Certificate, or
+                  Letterhead. Every edit is automatically saved here as a draft so you can reopen it anytime.
                 </p>
               </CardContent>
             </Card>
@@ -501,89 +524,102 @@ export default function TemplatesRoute() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredProjects.map((proj) => {
-                const meta = TEMPLATE_META[proj.kind]
-                const Icon = meta.icon
-                return (
-                  <div
-                    key={proj.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openExistingProject(proj)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        openExistingProject(proj)
-                      }
-                    }}
-                    className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-card transition-all hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {/* Brand color strip */}
-                    <div className="h-1.5 w-full" style={{ backgroundColor: proj.theme.accentColor }} />
+            <Paginated
+              items={filteredProjects}
+              pageSize={12}
+              pageSizeOptions={[12, 24, 48]}
+              resetKey={`${filterKind}|${hubSearch}`}
+              storageKey="templates-projects"
+              itemLabel="projects"
+            >
+              {(pageProjects) => (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {pageProjects.map((proj) => {
+                    const meta = TEMPLATE_META[proj.kind]
+                    const Icon = meta.icon
+                    return (
+                      <div
+                        key={proj.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openExistingProject(proj)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            openExistingProject(proj)
+                          }
+                        }}
+                        className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-card transition-all hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {/* Brand color strip */}
+                        <div className="h-1.5 w-full" style={{ backgroundColor: proj.theme.accentColor }} />
 
-                    <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                      <div className="space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-white"
-                              style={{ backgroundColor: proj.theme.accentColor }}
-                            >
-                              <Icon className="size-4" />
+                        <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                          <div className="space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <div
+                                  className="flex size-8 shrink-0 items-center justify-center rounded-lg text-white"
+                                  style={{ backgroundColor: proj.theme.accentColor }}
+                                >
+                                  <Icon className="size-4" />
+                                </div>
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <Badge variant={proj.saved ? 'success' : 'outline'} className="text-[10px]">
+                                {proj.saved ? 'Saved' : 'Draft'}
+                              </Badge>
                             </div>
-                            <span className="text-[11px] font-medium text-muted-foreground">{meta.label}</span>
+
+                            <div>
+                              <h3 className="line-clamp-1 text-sm font-semibold text-foreground group-hover:text-primary">
+                                {proj.title}
+                              </h3>
+                              <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                                {deriveProjectSubtitle(proj)}
+                              </p>
+                            </div>
                           </div>
-                          <Badge variant={proj.saved ? 'success' : 'outline'} className="text-[10px]">
-                            {proj.saved ? 'Saved' : 'Draft'}
-                          </Badge>
-                        </div>
 
-                        <div>
-                          <h3 className="line-clamp-1 text-sm font-semibold text-foreground group-hover:text-primary">
-                            {proj.title}
-                          </h3>
-                          <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                            {deriveProjectSubtitle(proj)}
-                          </p>
+                          <div className="flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
+                            <span className="flex items-center gap-1">
+                              <Clock className="size-3" />
+                              {formatRelativeTime(proj.updatedAt)}
+                            </span>
+                            <div className="flex items-center gap-0.5">
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                title="Duplicate project"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleDuplicateProject(proj)
+                                }}
+                              >
+                                <Copy className="size-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                title="Delete project"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleDeleteProject(proj)
+                                }}
+                              >
+                                <Trash2 className="size-3.5 text-destructive" />
+                              </Button>
+                            </div>
+                          </div>
                         </div>
                       </div>
-
-                      <div className="flex items-center justify-between border-t pt-2.5 text-[11px] text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <Clock className="size-3" />
-                          {formatRelativeTime(proj.updatedAt)}
-                        </span>
-                        <div className="flex items-center gap-0.5">
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            title="Duplicate project"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleDuplicateProject(proj)
-                            }}
-                          >
-                            <Copy className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            title="Delete project"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleDeleteProject(proj)
-                            }}
-                          >
-                            <Trash2 className="size-3.5 text-destructive" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+                    )
+                  })}
+                </div>
+              )}
+            </Paginated>
           )}
         </section>
       </div>
@@ -836,7 +872,8 @@ export default function TemplatesRoute() {
                     )}
 
                     <Button variant="outline" size="xs" onClick={() => sigInputRef.current?.click()}>
-                      <PenTool className="size-3.5" /> {theme.signatureDataUrl ? 'Replace Signature' : 'Add Signature'}
+                      <PenTool className="size-3.5" />{' '}
+                      {theme.signatureDataUrl ? 'Replace Signature' : 'Add Signature'}
                     </Button>
                     {theme.signatureDataUrl && (
                       <Button
@@ -1036,7 +1073,10 @@ export default function TemplatesRoute() {
                     onClick={() =>
                       setInvoice((d) => ({
                         ...d,
-                        items: [...d.items, { id: String(Date.now()), description: '', quantity: 1, rate: 0 }],
+                        items: [
+                          ...d.items,
+                          { id: String(Date.now()), description: '', quantity: 1, rate: 0 },
+                        ],
                       }))
                     }
                   >
@@ -1045,7 +1085,10 @@ export default function TemplatesRoute() {
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {invoice.items.map((it, idx) => (
-                    <div key={it.id} className="grid grid-cols-12 items-center gap-1.5 rounded-lg border bg-secondary/20 p-2">
+                    <div
+                      key={it.id}
+                      className="grid grid-cols-12 items-center gap-1.5 rounded-lg border bg-secondary/20 p-2"
+                    >
                       <Input
                         className="col-span-12 h-8 text-xs sm:col-span-6"
                         placeholder={`Item ${idx + 1} description`}
@@ -1053,7 +1096,9 @@ export default function TemplatesRoute() {
                         onChange={(e) =>
                           setInvoice((d) => ({
                             ...d,
-                            items: d.items.map((x) => (x.id === it.id ? { ...x, description: e.target.value } : x)),
+                            items: d.items.map((x) =>
+                              x.id === it.id ? { ...x, description: e.target.value } : x,
+                            ),
                           }))
                         }
                       />
@@ -1127,7 +1172,9 @@ export default function TemplatesRoute() {
                           min={0}
                           className="h-8 text-xs"
                           value={invoice.discountValue}
-                          onChange={(e) => setInvoice((d) => ({ ...d, discountValue: Number(e.target.value) || 0 }))}
+                          onChange={(e) =>
+                            setInvoice((d) => ({ ...d, discountValue: Number(e.target.value) || 0 }))
+                          }
                         />
                         <Button
                           size="xs"
@@ -1171,12 +1218,16 @@ export default function TemplatesRoute() {
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/8 px-3 py-2 text-xs">
                     <span className="text-muted-foreground">
                       Subtotal:{' '}
-                      <strong className="text-foreground">{formatMoney(invoiceTotals.subtotal, invoice.currency)}</strong>
+                      <strong className="text-foreground">
+                        {formatMoney(invoiceTotals.subtotal, invoice.currency)}
+                      </strong>
                       {invoiceTotals.taxAmount > 0 && (
                         <>
                           {' '}
                           · Tax:{' '}
-                          <strong className="text-foreground">{formatMoney(invoiceTotals.taxAmount, invoice.currency)}</strong>
+                          <strong className="text-foreground">
+                            {formatMoney(invoiceTotals.taxAmount, invoice.currency)}
+                          </strong>
                         </>
                       )}
                     </span>
@@ -1294,7 +1345,14 @@ export default function TemplatesRoute() {
                         ...d,
                         experience: [
                           ...d.experience,
-                          { id: String(Date.now()), role: '', company: '', location: '', period: '', bullets: '' },
+                          {
+                            id: String(Date.now()),
+                            role: '',
+                            company: '',
+                            location: '',
+                            period: '',
+                            bullets: '',
+                          },
                         ],
                       }))
                     }
@@ -1340,7 +1398,10 @@ export default function TemplatesRoute() {
                             variant="ghost"
                             size="icon-xs"
                             onClick={() =>
-                              setResume((d) => ({ ...d, experience: d.experience.filter((x) => x.id !== exp.id) }))
+                              setResume((d) => ({
+                                ...d,
+                                experience: d.experience.filter((x) => x.id !== exp.id),
+                              }))
                             }
                           >
                             <Trash2 className="size-3.5 text-destructive" />
@@ -1355,7 +1416,9 @@ export default function TemplatesRoute() {
                           onChange={(e) =>
                             setResume((d) => ({
                               ...d,
-                              experience: d.experience.map((x) => (x.id === exp.id ? { ...x, role: e.target.value } : x)),
+                              experience: d.experience.map((x) =>
+                                x.id === exp.id ? { ...x, role: e.target.value } : x,
+                              ),
                             }))
                           }
                         />
@@ -1460,7 +1523,10 @@ export default function TemplatesRoute() {
                             variant="ghost"
                             size="icon-xs"
                             onClick={() =>
-                              setResume((d) => ({ ...d, education: d.education.filter((x) => x.id !== edu.id) }))
+                              setResume((d) => ({
+                                ...d,
+                                education: d.education.filter((x) => x.id !== edu.id),
+                              }))
                             }
                           >
                             <Trash2 className="size-3 text-destructive" />
@@ -1521,7 +1587,10 @@ export default function TemplatesRoute() {
                       onClick={() =>
                         setResume((d) => ({
                           ...d,
-                          projects: [...d.projects, { id: String(Date.now()), name: '', link: '', description: '' }],
+                          projects: [
+                            ...d.projects,
+                            { id: String(Date.now()), name: '', link: '', description: '' },
+                          ],
                         }))
                       }
                     >
@@ -1539,7 +1608,9 @@ export default function TemplatesRoute() {
                             onChange={(e) =>
                               setResume((d) => ({
                                 ...d,
-                                projects: d.projects.map((x) => (x.id === pr.id ? { ...x, name: e.target.value } : x)),
+                                projects: d.projects.map((x) =>
+                                  x.id === pr.id ? { ...x, name: e.target.value } : x,
+                                ),
                               }))
                             }
                           />
@@ -1560,7 +1631,9 @@ export default function TemplatesRoute() {
                           onChange={(e) =>
                             setResume((d) => ({
                               ...d,
-                              projects: d.projects.map((x) => (x.id === pr.id ? { ...x, link: e.target.value } : x)),
+                              projects: d.projects.map((x) =>
+                                x.id === pr.id ? { ...x, link: e.target.value } : x,
+                              ),
                             }))
                           }
                         />

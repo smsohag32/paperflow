@@ -31,13 +31,21 @@ const PrivacyRoute = React.lazy(() => import('@/routes/PrivacyRoute'))
 
 function RouteFallback() {
   return (
-    <div className="w-full space-y-4 p-6 lg:p-8">
-      <Skeleton className="h-8 w-56" />
-      <Skeleton className="h-40 w-full" />
-      <div className="grid grid-cols-3 gap-4">
-        <Skeleton className="h-24" />
-        <Skeleton className="h-24" />
-        <Skeleton className="h-24" />
+    <div
+      role="status"
+      aria-label="Loading"
+      className="pf-delayed-in mx-auto w-full max-w-[1320px] space-y-8 px-4 py-8 md:px-8 lg:py-10"
+    >
+      <div className="space-y-3">
+        <Skeleton className="h-6 w-48 rounded-full" />
+        <Skeleton className="h-9 w-72" />
+        <Skeleton className="h-4 w-full max-w-xl" />
+      </div>
+      <Skeleton className="h-44 w-full rounded-2xl" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Skeleton className="h-32 rounded-xl" />
+        <Skeleton className="h-32 rounded-xl" />
+        <Skeleton className="h-32 rounded-xl" />
       </div>
     </div>
   )

@@ -1,6 +1,16 @@
 import * as React from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { Star, Search, FileText, Trash2, Download, Play, Layers, ShieldCheck, ArrowUpRight } from 'lucide-react'
+import {
+  Star,
+  Search,
+  FileText,
+  Trash2,
+  Download,
+  Play,
+  Layers,
+  ShieldCheck,
+  ArrowUpRight,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Input, Label } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -8,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SimpleSelect } from '@/components/ui/select'
 import { Badge } from '@/components/ui/misc'
+import { Paginated } from '@/components/ui/pagination'
 import { FileDropzone } from '@/components/upload/FileDropzone'
 import { CATEGORY_LABELS, TOOLS, type ToolCategory, type ToolDef } from '@/app/config/tools'
 import { usePreferences } from '@/stores/preferences'
@@ -28,7 +39,10 @@ const CATEGORY_HEADINGS: Record<ToolCategory, { title: string; text: string }> =
   optimize: { title: 'Optimize PDF', text: 'Shrink file size and process files in bulk.' },
   convert: { title: 'Convert PDF', text: 'Turn PDFs into images, Word, text or HTML, and back.' },
   scan: { title: 'Scan & OCR', text: 'Make scans searchable and clean them up.' },
-  ai: { title: 'AI & data extraction', text: 'Summarize, translate and pull data out of PDFs, on your device.' },
+  ai: {
+    title: 'AI & data extraction',
+    text: 'Summarize, translate and pull data out of PDFs, on your device.',
+  },
   security: { title: 'PDF security', text: 'Password-protect, unlock and redact.' },
 }
 const CATEGORY_ORDER: ToolCategory[] = ['organize', 'optimize', 'edit', 'convert', 'scan', 'ai', 'security']
@@ -56,7 +70,9 @@ export default function ToolsRoute() {
   const [batchPrefix, setBatchPrefix] = React.useState('processed-')
 
   React.useEffect(() => {
-    listLibraryFiles(50).then(setRecentFiles).catch(() => {})
+    listLibraryFiles(1000)
+      .then(setRecentFiles)
+      .catch(() => {})
   }, [activeTab])
 
   const filteredTools = TOOLS.filter((t) => {
@@ -116,8 +132,8 @@ export default function ToolsRoute() {
         </span>
         <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">All PDF Tools</h1>
         <p className="max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-          Merge, split, compress, edit, sign, convert, OCR, translate and protect PDF files for free. Every tool runs
-          in your browser, so your documents are never uploaded to a server.
+          Merge, split, compress, edit, sign, convert, OCR, translate and protect PDF files for free. Every
+          tool runs in your browser, so your documents are never uploaded to a server.
         </p>
       </header>
 
@@ -153,7 +169,12 @@ export default function ToolsRoute() {
 
           {query.trim() || category !== 'all' ? (
             filteredTools.length ? (
-              <ToolGrid tools={filteredTools} favoriteIds={favoriteIds} onFav={toggleFavorite} onOpen={pushRecentTool} />
+              <ToolGrid
+                tools={filteredTools}
+                favoriteIds={favoriteIds}
+                onFav={toggleFavorite}
+                onOpen={pushRecentTool}
+              />
             ) : (
               <div className="rounded-xl border border-dashed border-input px-6 py-12 text-center text-sm text-muted-foreground">
                 No tools match “{query}”.
@@ -172,7 +193,12 @@ export default function ToolsRoute() {
                       </h2>
                       <p className="text-sm text-muted-foreground">{CATEGORY_HEADINGS[cat].text}</p>
                     </div>
-                    <ToolGrid tools={list} favoriteIds={favoriteIds} onFav={toggleFavorite} onOpen={pushRecentTool} />
+                    <ToolGrid
+                      tools={list}
+                      favoriteIds={favoriteIds}
+                      onFav={toggleFavorite}
+                      onOpen={pushRecentTool}
+                    />
                   </section>
                 )
               })}
@@ -212,47 +238,61 @@ export default function ToolsRoute() {
           <Card>
             <CardHeader>
               <CardTitle>Recent Local Files</CardTitle>
-              <CardDescription>Saved inside your browser&apos;s IndexedDB for instant reopening.</CardDescription>
+              <CardDescription>
+                Saved inside your browser&apos;s IndexedDB for instant reopening.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {recentFiles.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">No recent files stored locally.</p>
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No recent files stored locally.
+                </p>
               ) : (
-                <div className="divide-y">
-                  {recentFiles.map((f) => (
-                    <div key={f.id} className="flex items-center justify-between gap-3 py-2.5">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const found = await getLibraryFile(f.id)
-                          if (found) {
-                            await openFile(found.file, { existingSourceId: f.id })
-                            navigate('/workspace')
-                          }
-                        }}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left hover:underline"
-                      >
-                        <FileText className="size-4 shrink-0 text-primary" />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">{f.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatBytes(f.size)} · {formatRelativeTime(f.lastOpenedAt)}
-                          </p>
+                <Paginated
+                  items={recentFiles}
+                  pageSize={10}
+                  pageSizeOptions={[10, 20, 50]}
+                  storageKey="tools-recent"
+                  itemLabel="files"
+                >
+                  {(pageFiles) => (
+                    <div className="divide-y">
+                      {pageFiles.map((f) => (
+                        <div key={f.id} className="flex items-center justify-between gap-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const found = await getLibraryFile(f.id)
+                              if (found) {
+                                await openFile(found.file, { existingSourceId: f.id })
+                                navigate('/workspace')
+                              }
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-3 text-left hover:underline"
+                          >
+                            <FileText className="size-4 shrink-0 text-primary" />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">{f.name}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatBytes(f.size)} · {formatRelativeTime(f.lastOpenedAt)}
+                              </p>
+                            </div>
+                          </button>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={async () => {
+                              await deleteLibraryFile(f.id)
+                              setRecentFiles((prev) => prev.filter((x) => x.id !== f.id))
+                            }}
+                          >
+                            <Trash2 className="size-4 text-muted-foreground" />
+                          </Button>
                         </div>
-                      </button>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={async () => {
-                          await deleteLibraryFile(f.id)
-                          setRecentFiles((prev) => prev.filter((x) => x.id !== f.id))
-                        }}
-                      >
-                        <Trash2 className="size-4 text-muted-foreground" />
-                      </Button>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  )}
+                </Paginated>
               )}
             </CardContent>
           </Card>
@@ -407,7 +447,9 @@ function ToolGrid({
                   isFav ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                 )}
               >
-                <Star className={cn('size-4', isFav ? 'fill-warning text-warning' : 'text-muted-foreground')} />
+                <Star
+                  className={cn('size-4', isFav ? 'fill-warning text-warning' : 'text-muted-foreground')}
+                />
               </button>
               <ArrowUpRight className="pointer-events-none size-4 text-muted-foreground/40 transition-[transform,color] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
             </div>
