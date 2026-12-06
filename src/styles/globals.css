@@ -19,7 +19,7 @@
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.51 0.165 272);
+  --primary: oklch(0.52 0.215 271);
   --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.963 0.004 270);
   --secondary-foreground: oklch(0.27 0.012 270);
@@ -33,7 +33,7 @@
   --warning: oklch(0.71 0.145 75);
   --border: oklch(0.925 0.004 270);
   --input: oklch(0.9 0.005 270);
-  --ring: oklch(0.51 0.165 272 / 40%);
+  --ring: oklch(0.52 0.215 271 / 40%);
 
   --sidebar: oklch(0.976 0.003 270);
   --sidebar-foreground: oklch(0.32 0.01 270);
@@ -59,7 +59,7 @@
   --card-foreground: var(--foreground);
   --popover: oklch(0.268 0.004 265);           /* #29292d — crisp dropdown/popover */
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.595 0.145 270);           /* #5e6ad2 — refined Linear Slate-Indigo matching logo */
+  --primary: oklch(0.63 0.19 271);
   --primary-foreground: oklch(0.985 0.003 265);
   --secondary: oklch(0.282 0.005 265);         /* #2d2d31 — calm secondary surface */
   --secondary-foreground: oklch(0.87 0.005 265);
@@ -73,7 +73,7 @@
   --warning: oklch(0.76 0.125 75);
   --border: oklch(0.308 0.005 265);            /* #333338 — hairline subtle border */
   --input: oklch(0.33 0.006 265);
-  --ring: oklch(0.595 0.145 270 / 48%);
+  --ring: oklch(0.63 0.19 271 / 48%);
 
   --sidebar: oklch(0.195 0.003 265);           /* #18181a — deep calm IDE sidebar */
   --sidebar-foreground: oklch(0.8 0.005 265);

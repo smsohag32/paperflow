@@ -1,9 +1,11 @@
 import * as React from 'react'
 import { createBrowserRouter, Navigate } from 'react-router'
 import { AppShell } from '@/app/layout/AppShell'
+import { SiteLayout } from '@/app/layout/SiteLayout'
 import { Skeleton } from '@/components/ui/misc'
 
 // Route-based code splitting: Dashboard stays tiny; heavy PDF/OCR/AI routes load on demand.
+const LandingRoute = React.lazy(() => import('@/routes/LandingRoute'))
 const DashboardRoute = React.lazy(() => import('@/routes/DashboardRoute'))
 const ToolsRoute = React.lazy(() => import('@/routes/ToolsRoute'))
 const WorkspaceRoute = React.lazy(() => import('@/routes/WorkspaceRoute'))
@@ -50,11 +52,17 @@ function wrap(Component: React.LazyExoticComponent<() => React.JSX.Element>) {
 }
 
 export const router = createBrowserRouter([
+  // Public landing page with its own top-nav layout
   {
     path: '/',
+    element: <SiteLayout />,
+    children: [{ index: true, element: wrap(LandingRoute) }],
+  },
+  // The app itself: sidebar shell around the dashboard and every tool
+  {
     element: <AppShell />,
     children: [
-      { index: true, element: wrap(DashboardRoute) },
+      { path: 'dashboard', element: wrap(DashboardRoute) },
       { path: 'tools', element: wrap(ToolsRoute) },
       { path: 'workspace', element: wrap(WorkspaceRoute) },
       { path: 'merge', element: wrap(MergeRoute) },

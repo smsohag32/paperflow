@@ -103,7 +103,7 @@ export function CommandPalette({
 
             <CommandSeparator />
             <CommandGroup heading="Navigation & Appearance">
-              <CommandItem onSelect={() => go('/')}>
+              <CommandItem onSelect={() => go('/dashboard')}>
                 <LayoutDashboard className="size-4" /> Dashboard
               </CommandItem>
               <CommandItem onSelect={() => go('/tools')}>

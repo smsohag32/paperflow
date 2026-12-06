@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
-import { Star, Search, FileText, Trash2, Download, Play, Layers } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Star, Search, FileText, Trash2, Download, Play, Layers, ShieldCheck, ArrowUpRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input, Label } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SimpleSelect } from '@/components/ui/select'
 import { Badge } from '@/components/ui/misc'
 import { FileDropzone } from '@/components/upload/FileDropzone'
-import { CATEGORY_LABELS, TOOLS, type ToolCategory } from '@/app/config/tools'
+import { CATEGORY_LABELS, TOOLS, type ToolCategory, type ToolDef } from '@/app/config/tools'
 import { usePreferences } from '@/stores/preferences'
 import { useQueueStore } from '@/stores/queue'
 import { useWorkspace } from '@/stores/workspace'
@@ -19,6 +19,19 @@ import { stripMetadata } from '@/lib/security/security'
 import { downloadBlob, downloadOutputs, pdfBlob } from '@/lib/utils/download'
 import { formatBytes, formatRelativeTime, withSuffix } from '@/lib/utils/format'
 import type { LibraryFile } from '@/types/common'
+import { cn } from '@/lib/utils/cn'
+
+// Keyword-bearing section headings for the grouped view (each is an <h2>).
+const CATEGORY_HEADINGS: Record<ToolCategory, { title: string; text: string }> = {
+  edit: { title: 'Edit & sign PDF', text: 'Edit, annotate, sign and create documents.' },
+  organize: { title: 'Organize PDF', text: 'Merge, split and rearrange pages.' },
+  optimize: { title: 'Optimize PDF', text: 'Shrink file size and process files in bulk.' },
+  convert: { title: 'Convert PDF', text: 'Turn PDFs into images, Word, text or HTML, and back.' },
+  scan: { title: 'Scan & OCR', text: 'Make scans searchable and clean them up.' },
+  ai: { title: 'AI & data extraction', text: 'Summarize, translate and pull data out of PDFs, on your device.' },
+  security: { title: 'PDF security', text: 'Password-protect, unlock and redact.' },
+}
+const CATEGORY_ORDER: ToolCategory[] = ['organize', 'optimize', 'edit', 'convert', 'scan', 'ai', 'security']
 
 export default function ToolsRoute() {
   const navigate = useNavigate()
@@ -95,13 +108,18 @@ export default function ToolsRoute() {
   const completedOutputs = jobs.filter((j) => j.status === 'done' && j.output).map((j) => j.output!)
 
   return (
-    <div className="w-full space-y-6 px-4 py-6 md:px-6 lg:px-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Tools &amp; Library</h1>
-        <p className="text-sm text-muted-foreground">
-          Browse every local PDF tool, manage recent files, or run batch operations.
+    <div className="mx-auto w-full max-w-[1320px] space-y-8 px-4 py-8 md:px-8 lg:py-10">
+      <header className="space-y-3">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-[12px] font-medium text-muted-foreground shadow-xs">
+          <ShieldCheck className="size-3.5 text-primary" />
+          {TOOLS.length} free tools · no upload · open source
+        </span>
+        <h1 className="text-[28px] leading-tight font-semibold md:text-[32px]">All PDF Tools</h1>
+        <p className="max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
+          Merge, split, compress, edit, sign, convert, OCR, translate and protect PDF files for free. Every tool runs
+          in your browser, so your documents are never uploaded to a server.
         </p>
-      </div>
+      </header>
 
       <Tabs value={activeTab} onValueChange={(v) => setParams(v === 'all' ? {} : { tab: v })}>
         <TabsList>
@@ -111,7 +129,7 @@ export default function ToolsRoute() {
           <TabsTrigger value="batch">Batch &amp; Queue</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="all" className="mt-5 space-y-4">
+        <TabsContent value="all" className="mt-6 space-y-8">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[220px]">
               <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
@@ -133,46 +151,33 @@ export default function ToolsRoute() {
             />
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredTools.map((tool) => {
-              const Icon = tool.icon
-              const isFav = favoriteIds.includes(tool.id)
-              return (
-                <Card
-                  key={tool.id}
-                  onClick={() => {
-                    pushRecentTool(tool.id)
-                    navigate(tool.route)
-                  }}
-                  className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-secondary/20"
-                >
-                  <CardHeader className="flex-row items-start justify-between space-y-0 pb-2">
-                    <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Icon className="size-4" />
+          {query.trim() || category !== 'all' ? (
+            filteredTools.length ? (
+              <ToolGrid tools={filteredTools} favoriteIds={favoriteIds} onFav={toggleFavorite} onOpen={pushRecentTool} />
+            ) : (
+              <div className="rounded-xl border border-dashed border-input px-6 py-12 text-center text-sm text-muted-foreground">
+                No tools match “{query}”.
+              </div>
+            )
+          ) : (
+            <div className="space-y-12">
+              {CATEGORY_ORDER.map((cat) => {
+                const list = TOOLS.filter((t) => t.category === cat)
+                if (!list.length) return null
+                return (
+                  <section key={cat} aria-labelledby={`cat-${cat}`} className="space-y-4">
+                    <div className="space-y-1">
+                      <h2 id={`cat-${cat}`} className="text-lg font-semibold">
+                        {CATEGORY_HEADINGS[cat].title}
+                      </h2>
+                      <p className="text-sm text-muted-foreground">{CATEGORY_HEADINGS[cat].text}</p>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={isFav ? 'Remove favorite' : 'Add favorite'}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        toggleFavorite(tool.id)
-                      }}
-                    >
-                      <Star className={isFav ? 'size-4 fill-warning text-warning' : 'size-4 text-muted-foreground'} />
-                    </Button>
-                  </CardHeader>
-                  <CardContent className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-semibold text-[14.5px]">{tool.name}</p>
-                      {tool.ai && <Badge variant="primary">Local AI</Badge>}
-                    </div>
-                    <p className="text-xs text-muted-foreground">{tool.description}</p>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
+                    <ToolGrid tools={list} favoriteIds={favoriteIds} onFav={toggleFavorite} onOpen={pushRecentTool} />
+                  </section>
+                )
+              })}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="favorites" className="mt-5">
@@ -354,5 +359,61 @@ export default function ToolsRoute() {
         </TabsContent>
       </Tabs>
     </div>
+  )
+}
+
+function ToolGrid({
+  tools,
+  favoriteIds,
+  onFav,
+  onOpen,
+}: {
+  tools: ToolDef[]
+  favoriteIds: string[]
+  onFav: (id: string) => void
+  onOpen: (id: string) => void
+}) {
+  return (
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {tools.map((tool) => {
+        const Icon = tool.icon
+        const isFav = favoriteIds.includes(tool.id)
+        return (
+          <li key={tool.id} className="group relative flex">
+            {/* A real link, so crawlers can follow it and users can open it in a new tab */}
+            <Link
+              to={tool.route}
+              onClick={() => onOpen(tool.id)}
+              className="flex w-full flex-col gap-4 rounded-xl border border-border/70 bg-card p-5 shadow-xs transition-[transform,box-shadow,border-color] duration-200 ease-out-soft hover:-translate-y-0.5 hover:border-border hover:shadow-md"
+            >
+              <div className="flex size-10 items-center justify-center rounded-[10px] bg-secondary text-foreground/70 ring-1 ring-border/60 transition-colors group-hover:bg-primary/10 group-hover:text-primary group-hover:ring-primary/15">
+                <Icon className="size-[18px]" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="flex items-center gap-2 text-[14.5px] font-semibold tracking-tight">
+                  {tool.name}
+                  {tool.ai && <Badge variant="primary">Local AI</Badge>}
+                </h3>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">{tool.description}</p>
+              </div>
+            </Link>
+            <div className="absolute top-4 right-4 flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={isFav ? `Remove ${tool.name} from favorites` : `Add ${tool.name} to favorites`}
+                onClick={() => onFav(tool.id)}
+                className={cn(
+                  'rounded-md p-1.5 transition-[opacity,background-color] hover:bg-secondary focus-visible:opacity-100',
+                  isFav ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                )}
+              >
+                <Star className={cn('size-4', isFav ? 'fill-warning text-warning' : 'text-muted-foreground')} />
+              </button>
+              <ArrowUpRight className="pointer-events-none size-4 text-muted-foreground/40 transition-[transform,color] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
+            </div>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

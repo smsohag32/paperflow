@@ -1,0 +1,220 @@
+{
+  "siteUrl": "https://paperflow.sohagsheik.com",
+  "siteName": "PaperFlow",
+  "author": "Sohag Sheik",
+  "authorUrl": "https://www.sohagsheik.com/",
+  "repoUrl": "https://github.com/smsohag32/paperflow",
+  "ogImage": "/og-image.png",
+  "locale": "en_US",
+  "routes": {
+    "/": {
+      "title": "PaperFlow — Free Online PDF Tools, Private & Open Source",
+      "description": "Merge, split, compress, sign, convert, OCR and translate PDFs free in your browser. No upload, no sign-up, no watermark. 100% private, open-source PDF toolkit.",
+      "keywords": "free pdf tools, online pdf editor, merge pdf, split pdf, compress pdf, pdf to jpg, sign pdf, ocr pdf, pdf converter, private pdf editor, open source pdf tools, ilovepdf alternative, smallpdf alternative, no upload pdf editor",
+      "h1": "Every PDF tool you need. Free, private, open source.",
+      "changefreq": "weekly",
+      "priority": 1.0
+    },
+    "/tools": {
+      "title": "All PDF Tools — 18 Free Online PDF Tools | PaperFlow",
+      "description": "Browse every free PDF tool in one place: merge, split, compress, edit, sign, convert, OCR, translate, protect and compare PDFs. Runs in your browser, no upload.",
+      "keywords": "all pdf tools, pdf tools online free, pdf toolkit, pdf utilities, free pdf software, edit pdf online, pdf converter free, pdf tools without upload",
+      "h1": "All PDF Tools",
+      "changefreq": "weekly",
+      "priority": 0.9
+    },
+    "/merge": {
+      "title": "Merge PDF Online Free — Combine PDF Files | PaperFlow",
+      "description": "Combine multiple PDF files into one document in any order. Free, fast and private: your PDFs are merged in your browser and never uploaded. No watermark.",
+      "keywords": "merge pdf, combine pdf, join pdf, merge pdf online free, combine pdf files into one, pdf merger, merge pdf without upload, merge pdf no watermark",
+      "h1": "Merge PDF",
+      "tool": "merge",
+      "priority": 0.9
+    },
+    "/split": {
+      "title": "Split PDF Online Free — Extract Pages from PDF | PaperFlow",
+      "description": "Split a PDF by page ranges, every N pages, or extract single pages into new files. Free and private: everything runs in your browser, nothing is uploaded.",
+      "keywords": "split pdf, extract pages from pdf, separate pdf pages, split pdf online free, pdf splitter, cut pdf, remove pages from pdf, split pdf by page range",
+      "h1": "Split & Extract PDF",
+      "tool": "split",
+      "priority": 0.9
+    },
+    "/compress": {
+      "title": "Compress PDF Online Free — Reduce PDF Size | PaperFlow",
+      "description": "Reduce PDF file size with smart presets or a target size like 100 KB, 200 KB or 1 MB. Free, no upload, no watermark: compression runs on your device.",
+      "keywords": "compress pdf, reduce pdf size, pdf compressor, compress pdf to 100kb, compress pdf to 200kb, shrink pdf, make pdf smaller, compress pdf online free",
+      "h1": "Compress PDF",
+      "tool": "compress",
+      "priority": 0.9
+    },
+    "/sign": {
+      "title": "Sign PDF Online Free — Add Signature to PDF | PaperFlow",
+      "description": "Draw, type or upload your signature, remove its background automatically and place it on any PDF page. Free e-signature tool that never uploads your file.",
+      "keywords": "sign pdf, add signature to pdf, e-sign pdf, sign pdf online free, electronic signature pdf, signature maker, fill and sign pdf, transparent signature",
+      "h1": "Sign PDF",
+      "tool": "sign",
+      "priority": 0.9
+    },
+    "/convert": {
+      "title": "PDF Converter — PDF to JPG, Word, Text & HTML | PaperFlow",
+      "description": "Convert PDF to JPG, PNG, WebP, Word (DOCX), text or HTML, and images to PDF. Free online PDF converter that works offline in your browser, no upload.",
+      "keywords": "pdf converter, pdf to jpg, pdf to png, pdf to word, pdf to docx, jpg to pdf, image to pdf, pdf to text, pdf to html, convert pdf free",
+      "h1": "PDF Converter",
+      "tool": "convert",
+      "priority": 0.9
+    },
+    "/workspace": {
+      "title": "Edit PDF Online Free — Annotate & Watermark | PaperFlow",
+      "description": "Free online PDF editor: reorder, rotate and delete pages, add text, highlights, drawings, watermarks, headers and page numbers. Private, runs in your browser.",
+      "keywords": "edit pdf, pdf editor online free, annotate pdf, add text to pdf, highlight pdf, rotate pdf, crop pdf, watermark pdf, add page numbers to pdf, reorder pdf pages",
+      "h1": "PDF Editor Workspace",
+      "tool": "workspace",
+      "priority": 0.9
+    },
+    "/ocr": {
+      "title": "OCR PDF Online Free — Scanned PDF to Text (Bangla & English)",
+      "description": "Extract text from scanned PDFs and images with OCR, and make searchable, selectable PDFs. Supports English and Bangla (বাংলা). Free and private, no upload.",
+      "keywords": "ocr pdf, scanned pdf to text, searchable pdf, image to text, bangla ocr, bengali ocr, বাংলা ocr, extract text from pdf, ocr online free, selectable pdf",
+      "h1": "OCR & Searchable PDF",
+      "tool": "ocr",
+      "priority": 0.9
+    },
+    "/translate": {
+      "title": "Translate PDF Online — English ↔ Bangla & More | PaperFlow",
+      "description": "Translate whole PDF documents between English, Bangla (বাংলা), Hindi, Arabic and more while keeping the layout, or export bilingual PDFs. Runs locally.",
+      "keywords": "translate pdf, pdf translator, english to bangla pdf, bangla to english translation, translate pdf document, bilingual pdf, pdf translate free, বাংলা অনুবাদ pdf",
+      "h1": "PDF Translator",
+      "tool": "translate",
+      "priority": 0.8
+    },
+    "/protect": {
+      "title": "Protect PDF — Password, Unlock & Redact PDF Free | PaperFlow",
+      "description": "Add AES-256 password protection, unlock PDFs, edit or remove metadata, and permanently redact sensitive text. Free, and your files never leave your device.",
+      "keywords": "protect pdf, password protect pdf, encrypt pdf, unlock pdf, remove pdf password, redact pdf, remove pdf metadata, secure pdf online free",
+      "h1": "Protect & Redact PDF",
+      "tool": "protect",
+      "priority": 0.8
+    },
+    "/compare": {
+      "title": "Compare PDF Files Online Free — Find Differences | PaperFlow",
+      "description": "Compare two PDF files side by side with overlay, pixel diff and text change highlighting. See exactly what changed between versions, free and private.",
+      "keywords": "compare pdf, pdf diff, compare two pdf files, find differences in pdf, pdf comparison tool, compare pdf online free, document compare",
+      "h1": "Compare PDF",
+      "tool": "compare",
+      "priority": 0.8
+    },
+    "/media": {
+      "title": "Extract Images from PDF Free — Download All Images | PaperFlow",
+      "description": "Extract every embedded image and chart from a PDF in original quality and download them as a ZIP. You can also remove or replace images. Free, no upload.",
+      "keywords": "extract images from pdf, pdf image extractor, save images from pdf, download images from pdf, pdf to images zip, remove images from pdf",
+      "h1": "Extract Images from PDF",
+      "tool": "media",
+      "priority": 0.8
+    },
+    "/enhance": {
+      "title": "Scan Enhancer — Clean & Sharpen Scanned PDFs | PaperFlow",
+      "description": "Deskew, sharpen, whiten backgrounds and remove shadows from scanned documents and photos of paper. Free scan cleanup that runs in your browser.",
+      "keywords": "enhance scanned pdf, clean scanned document, deskew pdf, sharpen scan, remove shadow from document, scan cleaner, improve scan quality",
+      "h1": "Scan Enhancement",
+      "tool": "enhance",
+      "priority": 0.7
+    },
+    "/extract": {
+      "title": "Extract Tables & Text from PDF to CSV/JSON | PaperFlow",
+      "description": "Pull text and tables out of PDFs into CSV or JSON, classify documents and find blank or duplicate pages. Free PDF data extraction that runs locally.",
+      "keywords": "extract tables from pdf, pdf to csv, pdf to json, pdf to excel, extract text from pdf, pdf data extraction, pdf table extractor",
+      "h1": "Extract Data from PDF",
+      "tool": "extract",
+      "priority": 0.7
+    },
+    "/ai": {
+      "title": "AI PDF Assistant — Summarize & Chat with PDF | PaperFlow",
+      "description": "Summarize PDFs, ask questions about your documents and analyze resumes with AI that runs on your own device. No upload, no account, no API key.",
+      "keywords": "ai pdf, chat with pdf, summarize pdf, pdf summarizer, ask pdf questions, ai pdf reader, local ai pdf, offline ai pdf, resume analyzer",
+      "h1": "AI PDF Assistant",
+      "tool": "ai",
+      "priority": 0.8
+    },
+    "/latex": {
+      "title": "Online LaTeX Editor with Live PDF Preview — Free | PaperFlow",
+      "description": "Write LaTeX in a free online editor with code and visual modes, live PDF preview, templates for papers, theses and CVs, and version history.",
+      "keywords": "latex editor, online latex editor, overleaf alternative, latex to pdf, latex cv template, latex thesis, write latex online, latex compiler",
+      "h1": "LaTeX Studio",
+      "tool": "latex",
+      "priority": 0.8
+    },
+    "/markdown": {
+      "title": "Markdown Viewer & Editor Online — Preview .md | PaperFlow",
+      "description": "Open, preview and edit Markdown (.md) files with GitHub-style rendering, an outline, math and diagrams, and export to PDF. Free and private.",
+      "keywords": "markdown viewer, markdown editor online, md file viewer, preview markdown, markdown to pdf, readme viewer, open md file",
+      "h1": "Markdown Viewer",
+      "tool": "markdown",
+      "priority": 0.7
+    },
+    "/templates": {
+      "title": "Free Invoice, Resume & Certificate Maker — PDF | PaperFlow",
+      "description": "Create invoices with automatic tax totals, resumes/CVs, certificates and letterheads from templates and download them as PDF. Free, no sign-up.",
+      "keywords": "invoice maker, invoice generator pdf, resume builder, cv maker, certificate maker, letterhead template, free invoice template pdf",
+      "h1": "Document Templates",
+      "tool": "templates",
+      "priority": 0.8
+    },
+    "/models": {
+      "title": "Offline AI Models Manager | PaperFlow",
+      "description": "Download, preload and remove the local AI and translation models PaperFlow uses, so AI features work offline on your device.",
+      "keywords": "offline ai models, local ai, nllb translation model, browser ai models",
+      "h1": "Offline Models",
+      "tool": "models",
+      "priority": 0.4
+    },
+    "/privacy": {
+      "title": "Privacy — Your Files Never Leave Your Device | PaperFlow",
+      "description": "PaperFlow processes every PDF locally in your browser. See exactly what is stored on your device and clear it anytime. No uploads, no tracking of files.",
+      "keywords": "private pdf tools, secure pdf editor, pdf privacy, no upload pdf, offline pdf tools",
+      "h1": "Privacy Dashboard",
+      "priority": 0.5
+    },
+    "/dashboard": {
+      "title": "Dashboard | PaperFlow",
+      "description": "Your PaperFlow workspace: open documents, recent files and saved projects.",
+      "h1": "Dashboard",
+      "noindex": true
+    },
+    "/settings": {
+      "title": "Settings | PaperFlow",
+      "description": "Theme, performance and storage settings for PaperFlow.",
+      "h1": "Settings",
+      "noindex": true
+    }
+  },
+  "faq": [
+    {
+      "q": "Is PaperFlow really free?",
+      "a": "Yes. Every tool is free with no sign-up, no watermark, no daily limit and no premium tier. PaperFlow is open source under the MIT license."
+    },
+    {
+      "q": "Are my PDF files uploaded to a server?",
+      "a": "No. All processing (merging, compressing, OCR, translation and AI) happens inside your browser on your own device. Your files are never uploaded, which makes PaperFlow safe for confidential documents."
+    },
+    {
+      "q": "How do I merge PDF files for free?",
+      "a": "Open the Merge PDF tool, add your PDF files, drag them into the order you want and click merge. The combined PDF downloads instantly, without a watermark."
+    },
+    {
+      "q": "How can I compress a PDF to 100 KB or 200 KB?",
+      "a": "Open Compress PDF, choose a target size such as 100 KB or 200 KB, and PaperFlow adapts image quality automatically to get as close to that size as possible."
+    },
+    {
+      "q": "Does PaperFlow support Bangla (বাংলা) OCR and translation?",
+      "a": "Yes. The OCR tool recognises Bangla and English text in scanned PDFs, and the PDF Translator converts documents between English, Bangla and several other languages."
+    },
+    {
+      "q": "Is PaperFlow a free alternative to iLovePDF, Smallpdf or Adobe Acrobat?",
+      "a": "PaperFlow covers the most common tasks those services offer, including merge, split, compress, convert, sign, OCR and protect, for free and without uploading your files."
+    },
+    {
+      "q": "Do I need an internet connection?",
+      "a": "Only to load the app, and once for AI or translation models, which are then stored on your device. The processing itself always happens locally in your browser."
+    }
+  ]
+}

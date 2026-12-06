@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
 
 const ROUTES = [
-  { path: '/', heading: /Good (morning|afternoon|evening)/i },
-  { path: '/tools', heading: /Tools & Library/i },
+  { path: '/', heading: /Every PDF tool you need/i },
+  { path: '/dashboard', heading: /What are you working on today/i },
+  { path: '/tools', heading: /All PDF Tools/i },
   { path: '/workspace', heading: /PDF Workspace/i },
   { path: '/merge', heading: /Merge PDF/i },
   { path: '/split', heading: /Split & Extract PDF/i },

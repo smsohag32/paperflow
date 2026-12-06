@@ -2,19 +2,30 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="PaperFlow AI — free, private PDF tools with local AI. Merge, split, compress, sign, OCR and more. Files never leave your device." />
+    <!--seo:start-->
+    <title>PaperFlow — Free Online PDF Tools, Private & Open Source</title>
+    <meta name="description" content="Merge, split, compress, sign, convert, OCR and translate PDFs free in your browser. No upload, no sign-up, no watermark. 100% private, open-source PDF toolkit." />
+    <link rel="canonical" href="https://paperflow.sohagsheik.com/" />
+    <!--seo:end-->
+    <meta name="application-name" content="PaperFlow" />
+    <meta name="apple-mobile-web-app-title" content="PaperFlow" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <title>PaperFlow AI — Private PDF workspace</title>
     <script>
       // Apply theme before first paint to avoid a flash of the wrong theme.
       try {
@@ -26,8 +37,8 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
-    <noscript>PaperFlow AI needs JavaScript to process PDFs locally in your browser.</noscript>
+    <div id="root"><!--prerender:start--><!--prerender:end--></div>
+    <noscript>PaperFlow needs JavaScript to process PDFs locally in your browser.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

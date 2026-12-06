@@ -1,16 +1,18 @@
 {
-  "name": "PaperFlow AI",
+  "name": "PaperFlow — Free, Private PDF Tools",
   "short_name": "PaperFlow",
-  "description": "Free, private, AI-powered PDF productivity suite running locally in your browser.",
-  "start_url": "/",
+  "description": "Merge, split, compress, sign, convert, OCR and translate PDFs free in your browser. No upload, open source.",
+  "id": "/",
+  "start_url": "/dashboard",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#4f46e5",
+  "background_color": "#fafafa",
+  "theme_color": "#4b46e5",
+  "lang": "en",
+  "categories": ["productivity", "utilities", "business"],
   "icons": [
-    {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
-    }
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

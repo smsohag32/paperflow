@@ -63,9 +63,11 @@ import { getLibraryFile } from '@/lib/storage/repo'
 import { downloadBlob, downloadOutputs } from '@/lib/utils/download'
 import { ACCEPTED_UNIVERSAL_FILES, ensurePdfFile } from '@/lib/pdf/convert'
 import { cn } from '@/lib/utils/cn'
+import { useThemeSync } from '@/app/layout/useThemeSync'
+import { useRouteSeo } from '@/app/seo/useRouteSeo'
 
 const NAV_PRIMARY = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/tools', label: 'All Tools', icon: Grid2x2 },
 ]
 
@@ -91,7 +93,7 @@ const NAV_FEATURES = [
 ]
 
 const NAV_MOBILE = [
-  { to: '/', label: 'Home', icon: LayoutDashboard, end: true },
+  { to: '/dashboard', label: 'Home', icon: LayoutDashboard, end: true },
   { to: '/workspace', label: 'Workspace', icon: FileEdit },
   { to: '/markdown', label: 'Markdown', icon: FileCode2 },
   { to: '/ai', label: 'AI', icon: Sparkles },
@@ -114,7 +116,6 @@ export function AppShell() {
   const location = useLocation()
   const collapsed = usePreferences((s) => s.sidebarCollapsed)
   const theme = usePreferences((s) => s.theme)
-  const reduceMotion = usePreferences((s) => s.reduceMotion)
   const setPref = usePreferences((s) => s.set)
   const openFile = useWorkspace((s) => s.openFile)
   const appendFile = useWorkspace((s) => s.appendFile)
@@ -134,21 +135,8 @@ export function AppShell() {
   const activeJobs = jobs.filter((j) => j.status === 'running' || j.status === 'queued')
   const completedOutputs = jobs.filter((j) => j.status === 'done' && j.output).map((j) => j.output!)
 
-  // Sync theme & reduced motion class on <html>
-  React.useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      const dark = theme === 'dark' || (theme === 'system' && mq.matches)
-      document.documentElement.classList.toggle('dark', dark)
-    }
-    apply()
-    mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
-  }, [theme])
-
-  React.useEffect(() => {
-    document.documentElement.classList.toggle('reduce-motion', reduceMotion)
-  }, [reduceMotion])
+  useThemeSync()
+  useRouteSeo()
 
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+O)
   React.useEffect(() => {
