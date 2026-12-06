@@ -16,8 +16,8 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        'group flex w-full cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-lg border border-input bg-card px-3 text-left whitespace-nowrap shadow-xs transition-all duration-150 outline-none hover:border-primary/40 hover:bg-secondary/35 focus-visible:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=open]:border-primary/60 data-[state=open]:ring-[3px] data-[state=open]:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&_svg]:shrink-0',
-        size === 'sm' ? 'h-8 text-xs font-medium' : 'h-9 text-sm font-medium',
+        'group flex w-full cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-[10px] border border-input bg-card px-3 text-left whitespace-nowrap shadow-xs transition-all duration-150 outline-none hover:border-[color-mix(in_oklch,var(--input),var(--foreground)_12%)] focus-visible:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=open]:border-primary/60 data-[state=open]:ring-[3px] data-[state=open]:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&_svg]:shrink-0',
+        size === 'sm' ? 'h-8 text-xs font-medium' : 'h-10 text-sm font-medium',
         className,
       )}
       {...props}
@@ -42,7 +42,7 @@ export function SelectContent({
         position={position}
         sideOffset={5}
         className={cn(
-          'relative z-50 max-h-(--radix-select-content-available-height) min-w-[9rem] overflow-x-hidden overflow-y-auto rounded-xl border border-border/80 bg-popover/98 text-popover-foreground shadow-xl backdrop-blur-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
+          'relative z-50 max-h-(--radix-select-content-available-height) min-w-[9rem] overflow-x-hidden overflow-y-auto rounded-xl border border-border/70 bg-popover text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
           position === 'popper' && 'w-full min-w-(--radix-select-trigger-width)',
           className,
         )}

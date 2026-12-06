@@ -4,39 +4,51 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ───────────────────────── Design tokens ───────────────────────── */
-/* Cohesive Slate-Indigo brand (#5561cf / #6370df) paired with ultra-calm neutral surfaces */
+/*
+ * One accent (refined indigo) over a quiet, slightly cool neutral ramp.
+ * Surfaces separate by elevation (soft layered shadows) more than by borders,
+ * so borders are kept as hairlines.
+ * Radius scale: sm 8 · md 10 · lg 12 (buttons, inputs) · xl 16 (cards) · 2xl 20 (hero panels)
+ */
 :root {
-  --radius: 0.625rem;
+  --radius: 0.75rem;
 
-  --background: oklch(0.985 0.002 265);
-  --foreground: oklch(0.21 0.01 265);
+  --background: oklch(0.982 0.002 270);
+  --foreground: oklch(0.205 0.012 270);
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.525 0.155 270);
+  --primary: oklch(0.51 0.165 272);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.958 0.004 265);
-  --secondary-foreground: oklch(0.26 0.012 265);
-  --muted: oklch(0.958 0.004 265);
-  --muted-foreground: oklch(0.49 0.012 265);
-  --accent: oklch(0.948 0.014 270);
-  --accent-foreground: oklch(0.32 0.06 270);
-  --destructive: oklch(0.57 0.2 26);
+  --secondary: oklch(0.963 0.004 270);
+  --secondary-foreground: oklch(0.27 0.012 270);
+  --muted: oklch(0.963 0.004 270);
+  --muted-foreground: oklch(0.515 0.014 270);
+  --accent: oklch(0.955 0.016 272);
+  --accent-foreground: oklch(0.36 0.1 272);
+  --destructive: oklch(0.565 0.2 26);
   --destructive-foreground: oklch(0.99 0 0);
   --success: oklch(0.58 0.135 155);
   --warning: oklch(0.71 0.145 75);
-  --border: oklch(0.91 0.005 265);
-  --input: oklch(0.89 0.005 265);
-  --ring: oklch(0.525 0.155 270 / 45%);
+  --border: oklch(0.925 0.004 270);
+  --input: oklch(0.9 0.005 270);
+  --ring: oklch(0.51 0.165 272 / 40%);
 
-  --sidebar: oklch(0.972 0.003 265);
-  --sidebar-foreground: oklch(0.32 0.01 265);
-  --sidebar-accent: oklch(0.935 0.01 270);
-  --sidebar-border: oklch(0.915 0.005 265);
+  --sidebar: oklch(0.976 0.003 270);
+  --sidebar-foreground: oklch(0.32 0.01 270);
+  --sidebar-accent: oklch(1 0 0);
+  --sidebar-border: oklch(0.925 0.004 270);
 
-  --canvas: oklch(0.945 0.004 265);
-  --page-shadow: 0 1px 2px oklch(0 0 0 / 8%), 0 6px 20px oklch(0 0 0 / 6%);
+  --canvas: oklch(0.948 0.004 270);
+  --page-shadow: 0 1px 2px oklch(0.2 0.02 270 / 8%), 0 8px 24px -4px oklch(0.2 0.02 270 / 10%);
+
+  /* Elevation — two-layer shadows: a tight contact shadow + a wide ambient one */
+  --elev-xs: 0 1px 2px oklch(0.2 0.02 270 / 5%);
+  --elev-sm: 0 1px 2px oklch(0.2 0.02 270 / 4%), 0 2px 8px -2px oklch(0.2 0.02 270 / 6%);
+  --elev-md: 0 1px 3px oklch(0.2 0.02 270 / 5%), 0 8px 20px -6px oklch(0.2 0.02 270 / 10%);
+  --elev-lg: 0 2px 6px -1px oklch(0.2 0.02 270 / 5%), 0 18px 40px -12px oklch(0.2 0.02 270 / 16%);
+  --elev-xl: 0 4px 10px -2px oklch(0.2 0.02 270 / 6%), 0 32px 64px -16px oklch(0.2 0.02 270 / 22%);
 }
 
 /* Eye-comfortable Graphite / IDE-inspired Dark Theme (zero glare, unified Slate-Indigo accent) */
@@ -70,6 +82,13 @@
 
   --canvas: oklch(0.18 0.003 265);             /* #151517 — quiet PDF canvas backdrop */
   --page-shadow: 0 2px 6px oklch(0 0 0 / 32%), 0 10px 28px oklch(0 0 0 / 26%);
+
+  /* In dark mode shadows need more weight; a faint top highlight gives raised surfaces an edge */
+  --elev-xs: 0 1px 2px oklch(0 0 0 / 30%);
+  --elev-sm: inset 0 1px 0 oklch(1 0 0 / 3%), 0 1px 2px oklch(0 0 0 / 30%), 0 2px 8px -2px oklch(0 0 0 / 30%);
+  --elev-md: inset 0 1px 0 oklch(1 0 0 / 4%), 0 1px 3px oklch(0 0 0 / 35%), 0 8px 20px -6px oklch(0 0 0 / 45%);
+  --elev-lg: inset 0 1px 0 oklch(1 0 0 / 4%), 0 2px 6px -1px oklch(0 0 0 / 40%), 0 18px 40px -12px oklch(0 0 0 / 55%);
+  --elev-xl: inset 0 1px 0 oklch(1 0 0 / 5%), 0 4px 10px -2px oklch(0 0 0 / 45%), 0 32px 64px -16px oklch(0 0 0 / 65%);
 }
 
 @theme inline {
@@ -81,6 +100,15 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  --shadow-xs: var(--elev-xs);
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-lg);
+  --shadow-xl: var(--elev-xl);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -120,7 +148,14 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'cv11', 'ss01';
+    font-feature-settings: 'cv11', 'ss01', 'ss03';
+    letter-spacing: -0.006em;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;

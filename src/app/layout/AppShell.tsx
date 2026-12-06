@@ -213,17 +213,19 @@ export function AppShell() {
           end={item.end}
           onClick={() => isMobile && setMobileNavOpen(false)}
           className={cn(
-            'group relative flex items-center rounded-[4px] text-[13px] font-medium transition-colors duration-150',
-            compact ? 'mx-auto size-8 justify-center p-0' : 'h-8 w-full gap-2.5 px-2.5',
+            'group relative flex items-center rounded-[10px] text-[13px] font-medium transition-[color,background-color,box-shadow] duration-150',
+            compact ? 'mx-auto size-9 justify-center p-0' : 'h-9 w-full gap-3 px-3',
             active
-              ? 'bg-accent text-foreground'
-              : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
+              ? 'bg-sidebar-accent text-foreground shadow-sm ring-1 ring-border/60'
+              : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
           )}
         >
-          {active && !compact && (
-            <span className="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-r-full bg-primary" />
-          )}
-          <Icon className={cn('size-4 shrink-0 transition-colors', active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground')} />
+          <Icon
+            className={cn(
+              'size-[17px] shrink-0 transition-colors',
+              active ? 'text-primary' : 'text-muted-foreground/80 group-hover:text-foreground',
+            )}
+          />
           {!compact && <span className="truncate">{item.label}</span>}
           {!compact && item.label === 'Processing Queue' && activeJobs.length > 0 && (
             <Badge variant="primary" className="ml-auto">
@@ -246,8 +248,8 @@ export function AppShell() {
         {/* Brand */}
         <div
           className={cn(
-            'flex h-[52px] shrink-0 items-center border-b border-border/80 transition-all duration-300',
-            compact ? 'justify-center px-0' : 'justify-start px-3.5',
+            'flex h-[60px] shrink-0 items-center transition-all duration-300',
+            compact ? 'justify-center px-0' : 'justify-start px-5',
           )}
         >
           <NavLink
@@ -258,9 +260,9 @@ export function AppShell() {
               compact ? 'size-9 justify-center rounded-lg' : 'gap-2.5',
             )}
           >
-            <img src="/favicon.svg" alt="" className="size-7 shrink-0 rounded-md shadow-xs" />
+            <img src="/favicon.svg" alt="" className="size-8 shrink-0 rounded-[10px] shadow-sm" />
             {!compact && (
-              <span className="truncate text-[15px]">
+              <span className="truncate text-[15px] tracking-[-0.02em]">
                 PaperFlow <span className="text-primary">AI</span>
               </span>
             )}
@@ -268,27 +270,27 @@ export function AppShell() {
         </div>
 
         <nav
-          className={cn('flex-1 space-y-4 overflow-y-auto scrollbar-thin', compact ? 'px-0 py-3' : 'p-2.5')}
+          className={cn('flex-1 space-y-6 overflow-y-auto scrollbar-thin', compact ? 'px-0 py-3' : 'px-3 pt-2 pb-4')}
           aria-label="Main navigation"
         >
           <div className="flex flex-col gap-1">{NAV_PRIMARY.map(renderItem)}</div>
           <div className="flex flex-col gap-0.5">
             {!compact ? (
-              <p className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground/80 uppercase">
+              <p className="px-3 pb-1.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground/70 uppercase">
                 Features
               </p>
             ) : (
-              <div className="mx-auto my-1 h-px w-6 bg-border" />
+              <div className="mx-auto my-2 h-px w-6 bg-border" />
             )}
             {NAV_FEATURES.map(renderItem)}
           </div>
           <div className="flex flex-col gap-0.5">
             {!compact ? (
-              <p className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted-foreground/80 uppercase">
+              <p className="px-3 pb-1.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground/70 uppercase">
                 Library
               </p>
             ) : (
-              <div className="mx-auto my-1 h-px w-6 bg-border" />
+              <div className="mx-auto my-2 h-px w-6 bg-border" />
             )}
             {NAV_SECONDARY.map(renderItem)}
           </div>
@@ -296,8 +298,8 @@ export function AppShell() {
 
         <div
           className={cn(
-            'flex flex-col gap-0.5 border-t border-border/80',
-            compact ? 'px-0 py-2' : 'p-2.5',
+            'flex flex-col gap-0.5 border-t border-sidebar-border',
+            compact ? 'px-0 py-3' : 'px-3 py-3',
           )}
         >
           {NAV_BOTTOM.map(renderItem)}
@@ -307,7 +309,7 @@ export function AppShell() {
                 type="button"
                 aria-label="Help & Shortcuts"
                 onClick={() => setShortcutsOpen(true)}
-                className="mx-auto flex size-8 items-center justify-center rounded-[4px] text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
+                className="mx-auto flex size-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
               >
                 <HelpCircle className="size-4 shrink-0" />
               </button>
@@ -316,15 +318,15 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
-              className="flex h-8 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
+              className="group flex h-9 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
             >
-              <HelpCircle className="size-4 shrink-0 text-muted-foreground" />
+              <HelpCircle className="size-[17px] shrink-0 text-muted-foreground/80 group-hover:text-foreground" />
               <span>Help & Shortcuts</span>
             </button>
           )}
 
           {/* Developer credit */}
-          <div className={cn('mt-1.5 border-t border-border/70 pt-2', compact && 'flex justify-center')}>
+          <div className={cn('mt-2 pt-1', compact && 'flex justify-center')}>
             {compact ? (
               <Tip label="Developed by Sohag Sheik" side="right">
                 <a
@@ -332,7 +334,7 @@ export function AppShell() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Developed by Sohag Sheik"
-                  className="flex size-8 items-center justify-center rounded-lg bg-secondary/70 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+                  className="flex size-9 items-center justify-center rounded-[10px] bg-secondary text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
                 >
                   SS
                 </a>
@@ -342,7 +344,7 @@ export function AppShell() {
                 href="https://www.sohagsheik.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] text-muted-foreground/80 transition-colors hover:bg-secondary/60 hover:text-foreground"
+                className="group flex items-center justify-between rounded-[10px] px-3 py-2 text-[11.5px] text-muted-foreground/80 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
               >
                 <span className="truncate">
                   Developed by <span className="font-medium text-foreground/90 group-hover:text-primary">Sohag Sheik</span>
@@ -374,8 +376,8 @@ export function AppShell() {
       {/* Desktop Edge-to-Edge Docked Sidebar */}
       <aside
         className={cn(
-          'relative hidden shrink-0 border-r border-border/80 bg-card transition-[width] duration-200 ease-out md:block',
-          collapsed ? 'w-[58px]' : 'w-[228px]',
+          'relative hidden shrink-0 border-r border-sidebar-border bg-sidebar transition-[width] duration-300 ease-out-soft md:block',
+          collapsed ? 'w-[64px]' : 'w-[248px]',
         )}
       >
         {renderSidebarNav(false)}
@@ -385,7 +387,7 @@ export function AppShell() {
             type="button"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={() => setPref({ sidebarCollapsed: !collapsed })}
-            className="group absolute top-[14px] -right-3 z-20 flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-xs transition-all duration-150 hover:border-primary/60 hover:bg-primary hover:text-primary-foreground active:scale-95"
+            className="group absolute top-[18px] -right-3 z-20 flex size-6 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all duration-150 hover:border-primary/60 hover:bg-primary hover:text-primary-foreground active:scale-95"
           >
             <ChevronLeft
               className={cn(
@@ -399,7 +401,7 @@ export function AppShell() {
 
       {/* Mobile Drawer */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent side="left" className="w-[252px] bg-card p-0">
+        <SheetContent side="left" className="w-[272px] bg-sidebar p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
@@ -410,7 +412,7 @@ export function AppShell() {
       {/* Full-Bleed Main Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         {/* Global Header */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-background/95 px-3 backdrop-blur md:px-4">
+        <header className="relative z-10 flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/80 px-4 backdrop-blur-md md:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
@@ -424,34 +426,34 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="flex h-9 w-44 items-center gap-2 rounded-lg border bg-card px-2.5 text-sm text-muted-foreground shadow-xs transition-colors hover:bg-secondary/60 sm:w-64 lg:w-80"
+              className="flex h-9 w-44 items-center gap-2.5 rounded-[10px] border border-border/80 bg-card px-3 text-[13px] text-muted-foreground shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-input hover:shadow-sm sm:w-64 lg:w-96"
             >
-              <Search className="size-3.5 shrink-0" />
+              <Search className="size-4 shrink-0 text-muted-foreground/80" />
               <span className="truncate text-left">Search tools or files…</span>
               <Kbd className="ml-auto hidden sm:inline-flex">⌘K</Kbd>
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <Button size="sm" onClick={() => uploadInputRef.current?.click()}>
-              <Upload className="size-3.5" />
+            <Button size="sm" className="h-9 px-3.5" onClick={() => uploadInputRef.current?.click()}>
+              <Upload className="size-4" />
               <span className="hidden sm:inline">Open PDF</span>
             </Button>
 
             {/* Processing Queue Popover */}
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="outline" size="icon-sm" className="relative" aria-label="Processing queue">
+                <Button variant="ghost" size="icon-sm" className="relative size-9" aria-label="Processing queue">
                   <Layers className="size-4" />
                   {activeJobs.length > 0 && (
-                    <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+                    <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground ring-2 ring-background">
                       {activeJobs.length}
                     </span>
                   )}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-80 p-3">
-                <div className="mb-2 flex items-center justify-between">
+              <PopoverContent align="end" className="w-[340px] p-4">
+                <div className="mb-3 flex items-center justify-between">
                   <span className="text-sm font-semibold">Processing Queue</span>
                   <div className="flex items-center gap-1">
                     {activeJobs.length > 0 && (
@@ -476,11 +478,17 @@ export function AppShell() {
                   </div>
                 </div>
                 {jobs.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-muted-foreground">No active or recent tasks.</p>
+                  <div className="flex flex-col items-center gap-2 py-8 text-center">
+                    <div className="flex size-10 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
+                      <Layers className="size-[18px]" />
+                    </div>
+                    <p className="text-[13px] font-medium">All caught up</p>
+                    <p className="text-xs text-muted-foreground">Running and finished tasks will appear here.</p>
+                  </div>
                 ) : (
                   <div className="max-h-64 space-y-2 overflow-y-auto scrollbar-thin">
                     {jobs.slice(0, 12).map((job) => (
-                      <div key={job.id} className="space-y-1 rounded-lg border bg-card p-2 text-xs">
+                      <div key={job.id} className="space-y-1.5 rounded-xl border border-border/70 bg-card p-3 text-xs shadow-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate font-medium">{job.title}</span>
                           <div className="flex items-center gap-1">
@@ -519,7 +527,7 @@ export function AppShell() {
             {/* Theme Switcher */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon-sm" aria-label="Switch theme">
+                <Button variant="ghost" size="icon-sm" className="size-9" aria-label="Switch theme">
                   {theme === 'dark' ? (
                     <Moon className="size-4" />
                   ) : theme === 'light' ? (
@@ -553,7 +561,7 @@ export function AppShell() {
 
         {/* Mobile Bottom Navigation */}
         <nav
-          className="flex h-14 shrink-0 items-center justify-around border-t bg-background px-1 safe-bottom md:hidden"
+          className="flex h-16 shrink-0 items-center justify-around border-t border-border/60 bg-background/90 px-2 backdrop-blur-md safe-bottom md:hidden"
           aria-label="Mobile navigation"
         >
           {NAV_MOBILE.map((item) => {
@@ -565,12 +573,12 @@ export function AppShell() {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'flex flex-col items-center gap-0.5 rounded-md px-2.5 py-1 text-[11px] font-medium',
-                    isActive ? 'text-primary' : 'text-muted-foreground',
+                    'flex min-w-14 flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors',
+                    isActive ? 'bg-primary/8 text-primary' : 'text-muted-foreground hover:text-foreground',
                   )
                 }
               >
-                <Icon className="size-4" />
+                <Icon className="size-[18px]" />
                 <span>{item.label}</span>
               </NavLink>
             )

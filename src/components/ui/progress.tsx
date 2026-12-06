@@ -16,7 +16,7 @@ export function Progress({
     >
       <ProgressPrimitive.Indicator
         className={cn(
-          'h-full bg-primary transition-transform duration-300',
+          'h-full rounded-full bg-primary transition-transform duration-300 ease-out-soft',
           indeterminate && 'w-1/3 animate-[pf-indeterminate_1.2s_ease-in-out_infinite]',
         )}
         style={indeterminate ? undefined : { transform: `translateX(-${100 - Math.min(100, Math.max(0, value ?? 0))}%)` }}

@@ -10,7 +10,7 @@ export function Toaster(props: ToasterProps) {
       closeButton
       toastOptions={{
         classNames: {
-          toast: 'rounded-lg! border! bg-popover! text-popover-foreground! shadow-md! text-[13px]!',
+          toast: 'rounded-xl! border! border-border/70! bg-popover! text-popover-foreground! shadow-lg! text-[13px]!',
           description: 'text-muted-foreground!',
         },
       }}

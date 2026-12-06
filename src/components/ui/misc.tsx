@@ -17,7 +17,7 @@ export function Separator({
 }
 
 export function Skeleton({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('animate-pulse rounded-md bg-secondary', className)} {...props} />
+  return <div className={cn('animate-pulse rounded-lg bg-secondary', className)} {...props} />
 }
 
 export function Badge({
@@ -28,7 +28,7 @@ export function Badge({
   const v = {
     secondary: 'bg-secondary text-secondary-foreground',
     outline: 'border text-muted-foreground',
-    primary: 'bg-primary/10 text-primary',
+    primary: 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/15',
     success: 'bg-success/12 text-success',
     warning: 'bg-warning/15 text-[color-mix(in_oklch,var(--warning),black_30%)] dark:text-warning',
     destructive: 'bg-destructive/10 text-destructive',
@@ -36,7 +36,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium whitespace-nowrap [&_svg]:size-3',
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium whitespace-nowrap [&_svg]:size-3',
         v,
         className,
       )}
@@ -49,7 +49,7 @@ export function Kbd({ className, ...props }: React.ComponentProps<'kbd'>) {
   return (
     <kbd
       className={cn(
-        'inline-flex h-5 min-w-5 items-center justify-center rounded border bg-secondary px-1 font-sans text-[11px] font-medium text-muted-foreground',
+        'inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] border border-b-2 bg-card px-1.5 font-sans text-[11px] font-medium text-muted-foreground',
         className,
       )}
       {...props}

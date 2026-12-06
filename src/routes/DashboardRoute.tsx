@@ -9,6 +9,8 @@ import {
   Trash2,
   History,
   Upload,
+  ShieldCheck,
+  Layers,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -33,15 +35,17 @@ const FILTER_TABS: { id: FilterTab; label: string }[] = [
   { id: 'security', label: 'Security' },
 ]
 
-const ICON_ACCENT: Record<ToolCategory, string> = {
-  edit: 'bg-indigo-500/12 text-indigo-500 dark:bg-indigo-400/15 dark:text-indigo-400',
-  organize: 'bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-400',
-  optimize: 'bg-amber-500/12 text-amber-600 dark:bg-amber-400/15 dark:text-amber-400',
-  convert: 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-400',
-  scan: 'bg-teal-500/12 text-teal-600 dark:bg-teal-400/15 dark:text-teal-400',
-  ai: 'bg-violet-500/12 text-violet-600 dark:bg-violet-400/15 dark:text-violet-400',
-  security: 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-400',
+const CATEGORY_LABEL: Record<ToolCategory, string> = {
+  edit: 'Edit',
+  organize: 'Organize',
+  optimize: 'Optimize',
+  convert: 'Convert',
+  scan: 'Scan',
+  ai: 'Local AI',
+  security: 'Security',
 }
+
+const FORMATS = ['PDF', 'DOCX', 'Markdown', 'HTML', 'TXT', 'PNG · JPG · WebP']
 
 // 12 core tools -> balanced 4x3 grid on desktop (zero orphan cards)
 const DASHBOARD_TOOLS = TOOLS.filter((t) => t.id !== 'batch')
@@ -149,126 +153,179 @@ export default function DashboardRoute() {
     }
   }, [activeFilter, favoriteIds])
 
+  const segBtn = (active: boolean) =>
+    cn(
+      'inline-flex h-8 items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150',
+      active
+        ? 'bg-card text-foreground shadow-sm ring-1 ring-border/50'
+        : 'text-muted-foreground hover:text-foreground',
+    )
+
   return (
-    <div className="w-full space-y-6 px-4 py-5 md:px-6 lg:px-8">
-      {/* Drag & Drop Upload Box */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label="Drop or browse files to open in Workspace"
-        onClick={() => uploadInputRef.current?.click()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            uploadInputRef.current?.click()
-          }
-        }}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault()
-          setDragging(false)
-          const files = Array.from(e.dataTransfer.files)
-          if (files.length) handleUpload(files)
-        }}
-        className={cn(
-          'group relative flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-9 text-center transition-all duration-150',
-          dragging
-            ? 'border-primary bg-primary/8'
-            : 'border-border/90 bg-card/70 hover:border-primary/50 hover:bg-card',
+    <div className="mx-auto w-full max-w-[1320px] space-y-10 px-4 py-8 md:px-8 lg:py-10">
+      {/* Page header */}
+      <header className="flex flex-wrap items-end justify-between gap-6">
+        <div className="space-y-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-[12px] font-medium text-muted-foreground shadow-xs">
+            <ShieldCheck className="size-3.5 text-primary" />
+            Private by design — files never leave this device
+          </span>
+          <div className="space-y-1.5">
+            <h1 className="text-[28px] leading-tight font-semibold text-foreground md:text-[32px]">
+              What are you working on today?
+            </h1>
+            <p className="max-w-xl text-[15px] leading-relaxed text-muted-foreground">
+              Open a document to start editing, or pick a tool below. Everything is processed locally in your
+              browser.
+            </p>
+          </div>
+        </div>
+        {canRestore && (
+          <Button
+            variant="outline"
+            onClick={async () => {
+              const ok = await restoreAutosave()
+              if (ok) navigate('/workspace')
+              else toast.error('Could not restore previous session')
+            }}
+          >
+            <History className="size-4" />
+            Resume last workspace
+          </Button>
         )}
-      >
-        <input
-          ref={uploadInputRef}
-          type="file"
-          multiple
-          accept={ACCEPTED_UNIVERSAL_FILES}
-          className="sr-only"
-          onChange={(e) => {
-            const list = e.target.files ? Array.from(e.target.files) : []
-            if (list.length) handleUpload(list)
-            e.target.value = ''
+      </header>
+
+      {/* Upload panel */}
+      <div className="rounded-2xl border border-border/70 bg-card p-2 shadow-sm">
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Drop or browse files to open in Workspace"
+          onClick={() => uploadInputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              uploadInputRef.current?.click()
+            }
           }}
-        />
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragging(false)
+            const files = Array.from(e.dataTransfer.files)
+            if (files.length) handleUpload(files)
+          }}
+          className={cn(
+            'group flex cursor-pointer flex-col items-center gap-6 rounded-xl border border-dashed px-6 py-10 text-center transition-[border-color,background-color] duration-200 md:flex-row md:px-10 md:text-left',
+            dragging
+              ? 'border-primary bg-primary/[0.05]'
+              : 'border-input bg-background/60 hover:border-primary/40 hover:bg-primary/[0.02]',
+          )}
+        >
+          <input
+            ref={uploadInputRef}
+            type="file"
+            multiple
+            accept={ACCEPTED_UNIVERSAL_FILES}
+            className="sr-only"
+            onChange={(e) => {
+              const list = e.target.files ? Array.from(e.target.files) : []
+              if (list.length) handleUpload(list)
+              e.target.value = ''
+            }}
+          />
 
-        <div className="flex size-12 items-center justify-center rounded-xl bg-primary/12 text-primary transition-transform duration-150 group-hover:scale-105">
-          <Upload className="size-5" />
-        </div>
+          <div
+            className={cn(
+              'flex size-14 shrink-0 items-center justify-center rounded-2xl bg-card text-primary shadow-md ring-1 ring-border/60 transition-transform duration-300 ease-out-soft',
+              dragging ? '-translate-y-1 scale-105' : 'group-hover:-translate-y-0.5',
+            )}
+          >
+            <Upload className="size-6" />
+          </div>
 
-        <div className="space-y-1">
-          <p className="text-[15px] font-semibold tracking-tight text-foreground">
-            Drop files here to open in Workspace
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Supports PDF, Markdown (.md), Word (.docx), HTML, Text &amp; Images (PNG, JPG, WebP)
-          </p>
-        </div>
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="space-y-1">
+              <p className="text-[17px] font-semibold tracking-tight text-foreground">
+                {dragging ? 'Release to open your files' : 'Drop files here to open in Workspace'}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Multiple files are merged into one document. Non-PDF files are converted automatically.
+              </p>
+            </div>
+            <ul className="flex flex-wrap justify-center gap-1.5 md:justify-start" aria-label="Supported formats">
+              {FORMATS.map((f) => (
+                <li
+                  key={f}
+                  className="rounded-md border border-border/70 bg-card px-2 py-0.5 text-[11.5px] font-medium text-muted-foreground"
+                >
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-          <Button size="sm" onClick={() => uploadInputRef.current?.click()}>
+          <Button
+            size="lg"
+            className="shrink-0"
+            onClick={(e) => {
+              e.stopPropagation()
+              uploadInputRef.current?.click()
+            }}
+          >
             Browse Files
           </Button>
-          {canRestore && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                const ok = await restoreAutosave()
-                if (ok) navigate('/workspace')
-                else toast.error('Could not restore previous session')
-              }}
-            >
-              <History className="size-3.5" />
-              Resume last workspace
-            </Button>
-          )}
         </div>
       </div>
 
-      {/* Tools Grid with Category Filter Tabs */}
-      <section className="space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {FILTER_TABS.map((tab) => {
-              const active = activeFilter === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveFilter(tab.id)}
-                  className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                    active
-                      ? 'bg-primary text-primary-foreground shadow-xs'
-                      : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
-                  )}
-                >
-                  {tab.label}
-                </button>
-              )
-            })}
+      {/* Tools */}
+      <section className="space-y-5" aria-labelledby="tools-heading">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h2 id="tools-heading" className="text-lg font-semibold text-foreground">
+              Tools
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {filteredTools.length} {filteredTools.length === 1 ? 'tool' : 'tools'} · pin the ones you use most
+            </p>
+          </div>
+          <div
+            role="tablist"
+            aria-label="Filter tools by category"
+            className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl bg-secondary p-1 scrollbar-thin"
+          >
+            {FILTER_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeFilter === tab.id}
+                onClick={() => setActiveFilter(tab.id)}
+                className={segBtn(activeFilter === tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
             {favoriteIds.length > 0 && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeFilter === 'pinned'}
                 onClick={() => setActiveFilter('pinned')}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                  activeFilter === 'pinned'
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
-                )}
+                className={segBtn(activeFilter === 'pinned')}
               >
-                <Star className="size-3 fill-current" /> Pinned ({favoriteIds.length})
+                <Star className="size-3.5 fill-warning text-warning" /> Pinned
+                <span className="text-muted-foreground tabular-nums">{favoriteIds.length}</span>
               </button>
             )}
           </div>
-          <span className="text-xs text-muted-foreground">{filteredTools.length} tools</span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filteredTools.map((tool) => {
             const Icon = tool.icon
             const isFav = favoriteIds.includes(tool.id)
@@ -288,19 +345,14 @@ export default function DashboardRoute() {
                     navigate(tool.route)
                   }
                 }}
-                className="group relative flex cursor-pointer flex-col justify-between gap-3 rounded-xl border border-border/80 bg-card/85 p-4 transition-all duration-150 hover:-translate-y-[1px] hover:border-primary/45 hover:bg-card hover:shadow-sm"
+                className="group relative flex cursor-pointer flex-col gap-5 rounded-xl border border-border/70 bg-card p-5 shadow-xs transition-[transform,box-shadow,border-color] duration-200 ease-out-soft hover:-translate-y-0.5 hover:border-border hover:shadow-md"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div
-                    className={cn(
-                      'flex size-9 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 group-hover:scale-105',
-                      ICON_ACCENT[tool.category],
-                    )}
-                  >
-                    <Icon className="size-4.5" />
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary text-foreground/70 ring-1 ring-border/60 transition-colors duration-200 group-hover:bg-primary/10 group-hover:text-primary group-hover:ring-primary/15">
+                    <Icon className="size-[18px]" />
                   </div>
 
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       aria-label={isFav ? `Unpin ${tool.name}` : `Pin ${tool.name}`}
@@ -309,75 +361,72 @@ export default function DashboardRoute() {
                         toggleFavorite(tool.id)
                       }}
                       className={cn(
-                        'rounded p-1 transition-opacity hover:text-warning focus-visible:opacity-100',
-                        isFav
-                          ? 'opacity-100 text-warning'
-                          : 'opacity-0 text-muted-foreground/60 group-hover:opacity-100',
+                        'rounded-md p-1.5 transition-[opacity,background-color] hover:bg-secondary focus-visible:opacity-100',
+                        isFav ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                       )}
                     >
-                      <Star className={isFav ? 'size-3.5 fill-warning text-warning' : 'size-3.5'} />
+                      <Star
+                        className={cn('size-3.5', isFav ? 'fill-warning text-warning' : 'text-muted-foreground')}
+                      />
                     </button>
-                    <ArrowUpRight className="size-3.5 text-muted-foreground/40 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
+                    <ArrowUpRight className="size-4 text-muted-foreground/40 transition-[transform,color] duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" />
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-[13.5px] font-semibold tracking-tight text-foreground">{tool.name}</p>
-                  </div>
-                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{tool.description}</p>
+                <div className="space-y-1.5">
+                  <p className="text-[14.5px] font-semibold tracking-tight text-foreground">{tool.name}</p>
+                  <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{tool.description}</p>
                 </div>
+
+                <span className="mt-auto text-[11px] font-semibold tracking-[0.06em] text-muted-foreground/70 uppercase">
+                  {CATEGORY_LABEL[tool.category]}
+                </span>
               </div>
             )
           })}
         </div>
+
+        {filteredTools.length === 0 && (
+          <div className="rounded-xl border border-dashed border-input px-6 py-12 text-center text-sm text-muted-foreground">
+            No tools in this category yet.
+          </div>
+        )}
       </section>
 
-      {/* Clean Single Recent Activity Panel (Documents + Saved Projects tabs) */}
-      <section className="rounded-xl border border-border/80 bg-card/80">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
-          <div className="flex items-center gap-1">
+      {/* Recent activity */}
+      <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm" aria-label="Recent activity">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-4">
+          <div role="tablist" aria-label="Activity" className="flex items-center gap-0.5 rounded-xl bg-secondary p-1">
             <button
               type="button"
+              role="tab"
+              aria-selected={activityTab === 'recent'}
               onClick={() => setActivityTab('recent')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                activityTab === 'recent'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
+              className={segBtn(activityTab === 'recent')}
             >
               <Clock className="size-3.5" />
               Recent Documents
               {recentFiles.length > 0 && (
-                <span className="rounded bg-background/80 px-1.5 py-0.2 text-[10.5px] text-muted-foreground">
-                  {recentFiles.length}
-                </span>
+                <span className="text-muted-foreground tabular-nums">{recentFiles.length}</span>
               )}
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activityTab === 'projects'}
               onClick={() => setActivityTab('projects')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                activityTab === 'projects'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
+              className={segBtn(activityTab === 'projects')}
             >
               <FolderOpen className="size-3.5" />
               Saved Projects
-              {projects.length > 0 && (
-                <span className="rounded bg-background/80 px-1.5 py-0.2 text-[10.5px] text-muted-foreground">
-                  {projects.length}
-                </span>
-              )}
+              {projects.length > 0 && <span className="text-muted-foreground tabular-nums">{projects.length}</span>}
             </button>
           </div>
 
           {activityTab === 'recent' && recentFiles.length > 0 && (
-            <Button variant="ghost" size="xs" onClick={() => navigate('/tools?tab=recent')}>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/tools?tab=recent')}>
               Manage all
+              <ArrowUpRight className="size-3.5" />
             </Button>
           )}
         </div>
@@ -385,71 +434,106 @@ export default function DashboardRoute() {
         <div className="p-2">
           {activityTab === 'recent' ? (
             recentFiles.length === 0 ? (
-              <div className="py-8 text-center text-xs text-muted-foreground">
-                No recent documents yet. Drop a file above to get started — stored privately in your browser.
-              </div>
+              <EmptyState
+                icon={FileText}
+                title="No recent documents"
+                text="Files you open are stored privately in your browser and appear here."
+              />
             ) : (
-              <div className="divide-y divide-border/50">
+              <ul>
                 {recentFiles.map((f) => (
-                  <div
+                  <li
                     key={f.id}
                     role="button"
                     tabIndex={0}
                     onClick={() => openRecent(f.id)}
                     onKeyDown={(e) => e.key === 'Enter' && openRecent(f.id)}
-                    className="group flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-secondary/50"
+                    className="group flex cursor-pointer items-center gap-4 rounded-[10px] px-3 py-3 transition-colors hover:bg-secondary/60"
                   >
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                    <div className="flex h-10 w-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-primary shadow-xs">
                       <FileText className="size-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium text-foreground">{f.name}</p>
-                      <p className="text-[11.5px] text-muted-foreground">
+                      <p className="truncate text-sm font-medium text-foreground">{f.name}</p>
+                      <p className="mt-0.5 text-[12.5px] text-muted-foreground tabular-nums">
                         {formatBytes(f.size)}
-                        {f.pageCount ? ` · ${f.pageCount} pages` : ''} · {formatRelativeTime(f.lastOpenedAt)}
+                        {f.pageCount ? ` · ${f.pageCount} pages` : ''}
                       </p>
                     </div>
+                    <span className="hidden shrink-0 text-[12.5px] text-muted-foreground sm:inline">
+                      {formatRelativeTime(f.lastOpenedAt)}
+                    </span>
                     <Button
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Remove ${f.name}`}
-                      className="opacity-60 group-hover:opacity-100"
+                      className="opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
                       onClick={(e) => removeRecent(f.id, e)}
                     >
-                      <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
+                      <Trash2 className="size-3.5" />
                     </Button>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )
           ) : projects.length === 0 ? (
-            <div className="py-8 text-center text-xs text-muted-foreground">
-              Save a snapshot from the PDF Workspace to resume your annotations anytime.
-            </div>
+            <EmptyState
+              icon={Layers}
+              title="No saved projects"
+              text="Save a snapshot from the PDF Workspace to pick up your annotations anytime."
+            />
           ) : (
-            <div className="divide-y divide-border/50">
+            <ul>
               {projects.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await loadSavedProject(p.id)
-                      navigate('/workspace')
-                    } catch (e) {
-                      toast.error(e instanceof Error ? e.message : 'Failed to load project')
-                    }
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-secondary/50"
-                >
-                  <span className="truncate font-medium">{p.name}</span>
-                  <span className="ml-2 shrink-0 text-xs text-muted-foreground">{p.pageCount} pages</span>
-                </button>
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await loadSavedProject(p.id)
+                        navigate('/workspace')
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : 'Failed to load project')
+                      }
+                    }}
+                    className="flex w-full items-center gap-4 rounded-[10px] px-3 py-3 text-left transition-colors hover:bg-secondary/60"
+                  >
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary text-foreground/70 ring-1 ring-border/60">
+                      <FolderOpen className="size-4" />
+                    </div>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                    <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
+                      {p.pageCount} pages
+                    </span>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       </section>
+    </div>
+  )
+}
+
+function EmptyState({
+  icon: Icon,
+  title,
+  text,
+}: {
+  icon: React.ComponentType<{ className?: string }>
+  title: string
+  text: string
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+      <div className="flex size-11 items-center justify-center rounded-xl bg-secondary text-muted-foreground ring-1 ring-border/60">
+        <Icon className="size-5" />
+      </div>
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p className="max-w-sm text-[13px] leading-relaxed text-muted-foreground">{text}</p>
+      </div>
     </div>
   )
 }
