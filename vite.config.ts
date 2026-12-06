@@ -6,11 +6,12 @@ import { fileURLToPath, URL } from 'node:url'
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 
-// On Windows the same folder can be reached as `e:\...` or `E:\...` (depending
-// on how the terminal was opened), while Node resolves Vite's own files to the
+// On Windows the same folder can be reached as `e:\...` or `E:\...` depending
+// on how the terminal was opened, while Node resolves Vite's own files to the
 // real on-disk casing. Mixed casing makes Vite load each module twice, which
 // ships two React copies and crashes hooks ("reading 'useRef'"). Using the real
 // path for root and aliases keeps every module ID identical.
+// (Vitest needs the same at process level: see scripts/vitest.mjs.)
 const rootDir = realpathSync.native(fileURLToPath(new URL('.', import.meta.url)))
 
 export default defineConfig({

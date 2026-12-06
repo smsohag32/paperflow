@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { toast } from 'sonner'
 import type { LibraryFile, ProcessingHistoryEntry } from '@/types/common'
 import type {
   LatexAuditEvent,
@@ -61,11 +62,22 @@ export interface StoredOutput {
 
 const DB_NAME = 'paperflow'
 const DB_VERSION = 2
+/** If the browser hasn't opened storage by then, fail with a clear message instead of hanging the UI. */
+const OPEN_TIMEOUT_MS = 10_000
 let dbPromise: Promise<IDBPDatabase<PaperflowDB>> | null = null
+
+/** Browser storage (IndexedDB) can't be opened: blocked by another tab, disabled, or broken. */
+export class StorageUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'StorageUnavailableError'
+  }
+}
 
 export function getDB() {
   if (!dbPromise) {
-    dbPromise = openDB<PaperflowDB>(DB_NAME, DB_VERSION, {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const opening = openDB<PaperflowDB>(DB_NAME, DB_VERSION, {
       upgrade(db, oldVersion) {
         if (oldVersion < 1) {
           const files = db.createObjectStore('files', { keyPath: 'id' })
@@ -107,13 +119,50 @@ export function getDB() {
           }
         }
       },
+      // A newer storage version is waiting for an older PaperFlow tab to let go.
       blocked() {
         console.warn('[paperflow] database upgrade blocked by another tab')
+        toast.warning('PaperFlow is open in another tab', {
+          id: 'pf-db-blocked',
+          description: 'Close the other PaperFlow tabs (or reload them) to finish updating local storage.',
+          duration: Infinity,
+        })
       },
-    }).catch((err) => {
-      dbPromise = null
-      throw err
+      // This tab is the old one: release the connection so the newer tab can upgrade.
+      blocking() {
+        void opening.then((db) => db.close())
+        dbPromise = null
+      },
+      // The browser closed the connection unexpectedly (e.g. storage cleared): reopen on next use.
+      terminated() {
+        dbPromise = null
+      },
     })
+    opening.then(
+      () => toast.dismiss('pf-db-blocked'),
+      () => {},
+    )
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new StorageUnavailableError(
+              'Browser storage is not responding. Close other PaperFlow tabs, then reload. Private windows or strict privacy settings can also block storage.',
+            ),
+          ),
+        OPEN_TIMEOUT_MS,
+      )
+    })
+    dbPromise = Promise.race([opening, timeout])
+      .finally(() => clearTimeout(timer))
+      .catch((err) => {
+        dbPromise = null // let the next call retry
+        throw err instanceof StorageUnavailableError
+          ? err
+          : new StorageUnavailableError(
+              `Browser storage is unavailable (${err instanceof Error ? err.message : String(err)}). Private windows or strict privacy settings can block it.`,
+            )
+      })
   }
   return dbPromise
 }

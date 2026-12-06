@@ -47,6 +47,8 @@ import {
   Heading,
   Palette,
   Wand2,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -162,6 +164,7 @@ export default function LatexRoute() {
 
   /* Hub State (View 1 when no project is open) */
   const [hubLoading, setHubLoading] = React.useState(true)
+  const [hubError, setHubError] = React.useState<string | null>(null)
   const [hubSearch, setHubSearch] = React.useState('')
   const [hubDragging, setHubDragging] = React.useState(false)
   const hubUploadRef = React.useRef<HTMLInputElement | null>(null)
@@ -204,13 +207,24 @@ export default function LatexRoute() {
   const loadProjectData = React.useCallback(async (proj: LatexProject) => {
     setProject(proj)
     setFullscreen(true)
-    const [pFiles, pSnaps, pComments, pChanges, pAudit] = await Promise.all([
-      listProjectFiles(proj.id),
-      listProjectSnapshots(proj.id),
-      listProjectComments(proj.id),
-      listTrackedChanges(proj.id),
-      listAuditEvents(proj.id),
-    ])
+    let loaded: [LatexFileNode[], LatexSnapshot[], LatexCommentThread[], LatexTrackedChange[], LatexAuditEvent[]]
+    try {
+      loaded = await Promise.all([
+        listProjectFiles(proj.id),
+        listProjectSnapshots(proj.id),
+        listProjectComments(proj.id),
+        listTrackedChanges(proj.id),
+        listAuditEvents(proj.id),
+      ])
+    } catch (err) {
+      // Don't leave an empty IDE on screen: return to the hub and say why.
+      setProject(null)
+      toast.error('Could not open this project', {
+        description: err instanceof Error ? err.message : String(err),
+      })
+      return
+    }
+    const [pFiles, pSnaps, pComments, pChanges, pAudit] = loaded
     setFiles(pFiles)
     setSnapshots(pSnaps)
     setComments(pComments)
@@ -234,27 +248,36 @@ export default function LatexRoute() {
     }
   }, [])
 
+  const loadHub = React.useCallback(async (): Promise<LatexProject[] | null> => {
+    setHubLoading(true)
+    setHubError(null)
+    try {
+      const list = await ensureStarterProject()
+      setProjects(list)
+      return list
+    } catch (err) {
+      setHubError(err instanceof Error ? err.message : 'Could not load your saved LaTeX projects.')
+      return null
+    } finally {
+      setHubLoading(false)
+    }
+  }, [])
+
   React.useEffect(() => {
     let mounted = true
-    ensureStarterProject()
-      .then((list) => {
-        if (!mounted) return
-        setProjects(list)
-        setHubLoading(false)
-        // If opened via a direct ?room=... collaboration link, launch that project immediately
-        const roomParam = new URLSearchParams(window.location.search).get('room')
-        if (roomParam) {
-          const target = list.find((p) => p.id === roomParam) ?? list[0]
-          if (target) void loadProjectData(target)
-        }
-      })
-      .catch(() => {
-        if (mounted) setHubLoading(false)
-      })
+    void loadHub().then((list) => {
+      if (!mounted || !list) return
+      // If opened via a direct ?room=... collaboration link, launch that project immediately
+      const roomParam = new URLSearchParams(window.location.search).get('room')
+      if (roomParam) {
+        const target = list.find((p) => p.id === roomParam) ?? list[0]
+        if (target) void loadProjectData(target)
+      }
+    })
     return () => {
       mounted = false
     }
-  }, [loadProjectData])
+  }, [loadHub, loadProjectData])
 
   /* Derived AST Intelligence */
   const activeFile = React.useMemo(
@@ -491,11 +514,17 @@ export default function LatexRoute() {
   }
 
   const handleCreateFromTemplate = async (tpl: LatexTemplateSpec, customName: string) => {
-    const { project: created } = await createProjectFromTemplate(tpl, customName)
-    const all = await listLatexProjects()
-    setProjects(all)
-    await loadProjectData(created)
-    toast.success(`Created "${created.name}"`)
+    try {
+      const { project: created } = await createProjectFromTemplate(tpl, customName)
+      const all = await listLatexProjects()
+      setProjects(all)
+      await loadProjectData(created)
+      toast.success(`Created "${created.name}"`)
+    } catch (err) {
+      toast.error('Could not create the project', {
+        description: err instanceof Error ? err.message : String(err),
+      })
+    }
   }
 
   const handleUpdateProject = async (patch: Partial<LatexProject>) => {
@@ -733,8 +762,24 @@ export default function LatexRoute() {
 
           {hubLoading ? (
             <Card>
-              <CardContent className="py-10 text-center text-xs text-muted-foreground">
+              <CardContent className="flex items-center justify-center gap-2.5 py-10 text-xs text-muted-foreground">
+                <span className="size-3.5 animate-spin rounded-full border-2 border-border border-t-primary" />
                 Loading saved LaTeX projects…
+              </CardContent>
+            </Card>
+          ) : hubError ? (
+            <Card className="border-destructive/30">
+              <CardContent className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+                <div className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                  <AlertTriangle className="size-5" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Couldn&apos;t load your saved projects</p>
+                  <p className="max-w-md text-xs leading-relaxed text-muted-foreground">{hubError}</p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => void loadHub()}>
+                  <RotateCcw className="size-3.5" /> Try again
+                </Button>
               </CardContent>
             </Card>
           ) : filteredProjects.length === 0 ? (
