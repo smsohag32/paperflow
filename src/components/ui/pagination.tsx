@@ -180,9 +180,18 @@ export function Paginated<T>({
   const [state, setState] = React.useState({ page: 1, key: resetKey })
   const topRef = React.useRef<HTMLDivElement>(null)
 
+  // Any filter/search change sends the list back to page 1. Storing the new key
+  // (React's "adjust state while rendering" pattern) means returning to an
+  // earlier filter value doesn't resurrect the page that was open back then.
+  let current = state
+  if (!Object.is(state.key, resetKey)) {
+    current = { page: 1, key: resetKey }
+    setState(current)
+  }
+
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
-  // Back to page 1 when filters change; stay in range when items are deleted.
-  const page = Math.min(Object.is(state.key, resetKey) ? state.page : 1, pageCount)
+  // Stay in range when items are deleted from the last page.
+  const page = Math.min(current.page, pageCount)
   const pageItems = items.slice((page - 1) * pageSize, page * pageSize)
 
   const goTo = (p: number) => {
