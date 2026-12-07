@@ -39,6 +39,12 @@ import {
   Pause,
   Play,
   RotateCcw,
+  LayoutGrid,
+  ClipboardList,
+  BookMarked,
+  Camera,
+  MonitorDown,
+  Workflow,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -65,6 +71,8 @@ import { ACCEPTED_UNIVERSAL_FILES, ensurePdfFile } from '@/lib/pdf/convert'
 import { cn } from '@/lib/utils/cn'
 import { useThemeSync } from '@/app/layout/useThemeSync'
 import { useRouteSeo } from '@/app/seo/useRouteSeo'
+import { takeSharedFiles, useInstallPrompt, useLaunchFiles } from '@/lib/pwa'
+import { ContinueCard, GlobalDrop, ToolPickerDialog } from '@/components/shared/FileActions'
 
 const NAV_PRIMARY = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -78,11 +86,16 @@ const NAV_FEATURES = [
   { to: '/markdown', label: 'Markdown Viewer', icon: FileCode2 },
   { to: '/merge', label: 'Merge PDF', icon: Combine },
   { to: '/split', label: 'Split PDF', icon: Scissors },
+  { to: '/organize', label: 'Organize Pages', icon: LayoutGrid },
+  { to: '/forms', label: 'Fill PDF Forms', icon: ClipboardList },
+  { to: '/bookmarks', label: 'Bookmarks & TOC', icon: BookMarked },
   { to: '/compress', label: 'Compress PDF', icon: Minimize2 },
+  { to: '/workflows', label: 'Workflows', icon: Workflow },
   { to: '/compare', label: 'Compare PDF', icon: GitCompareArrows },
   { to: '/sign', label: 'Sign PDF', icon: PenTool },
   { to: '/convert', label: 'Convert Studio', icon: ArrowLeftRight },
   { to: '/media', label: 'Extract Images', icon: Images },
+  { to: '/scan', label: 'Camera Scanner', icon: Camera },
   { to: '/ocr', label: 'OCR & Selectable PDF', icon: ScanText },
   { to: '/enhance', label: 'Scan Enhance', icon: Wand2 },
   { to: '/translate', label: 'Translate PDF', icon: Languages },
@@ -130,6 +143,7 @@ export function AppShell() {
   const [cmdOpen, setCmdOpen] = React.useState(false)
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false)
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false)
+  const [pickerFiles, setPickerFiles] = React.useState<File[] | null>(null)
   const uploadInputRef = React.useRef<HTMLInputElement>(null)
 
   const activeJobs = jobs.filter((j) => j.status === 'running' || j.status === 'queued')
@@ -137,6 +151,7 @@ export function AppShell() {
 
   useThemeSync()
   useRouteSeo()
+  const { canInstall, install } = useInstallPrompt()
 
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+O)
   React.useEffect(() => {
@@ -174,6 +189,16 @@ export function AppShell() {
       toast.error(err instanceof Error ? err.message : 'Could not open file')
     }
   }
+
+  // "Open with → PaperFlow" from the OS (installed app, Chromium desktop)
+  useLaunchFiles((files) => setPickerFiles(files))
+
+  // Files shared from other apps (installed PWA share target)
+  React.useEffect(() => {
+    takeSharedFiles().then((files) => {
+      if (files.length) setPickerFiles(files)
+    })
+  }, [])
 
   const handleOpenRecent = async (id: string) => {
     const found = await getLibraryFile(id)
@@ -423,6 +448,21 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {canInstall && (
+              <Tip label="Install PaperFlow as an app. Works offline.">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 px-3"
+                  onClick={async () => {
+                    if (await install()) toast.success('Installing PaperFlow…')
+                  }}
+                >
+                  <MonitorDown className="size-4" />
+                  <span className="hidden lg:inline">Install app</span>
+                </Button>
+              </Tip>
+            )}
             <Button size="sm" className="h-9 px-3.5" onClick={() => uploadInputRef.current?.click()}>
               <Upload className="size-4" />
               <span className="hidden sm:inline">Open PDF</span>
@@ -581,6 +621,9 @@ export function AppShell() {
         onOpenRecentFile={handleOpenRecent}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <GlobalDrop onFiles={setPickerFiles} />
+      <ToolPickerDialog files={pickerFiles} onClose={() => setPickerFiles(null)} />
+      <ContinueCard />
     </div>
   )
 }

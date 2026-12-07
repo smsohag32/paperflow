@@ -5,6 +5,9 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
 import { router } from '@/app/router'
 import '@/styles/globals.css'
+import { initPwa } from '@/lib/pwa'
+
+initPwa()
 
 // After a redeploy, a tab that was already open still references the old
 // hashed chunk names, which no longer exist. Vite fires `vite:preloadError`

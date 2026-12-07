@@ -1,8 +1,11 @@
 import { sanitizeFileName } from './format'
 import type { OutputFile } from '@/types/common'
+import { recordOutput } from '@/lib/handoff'
 
 /** Trigger a browser download for a Blob using an object URL (no base64). */
 export function downloadBlob(blob: Blob, filename: string) {
+  // Remember PDFs so the user can send them straight to another tool.
+  recordOutput(blob, filename)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

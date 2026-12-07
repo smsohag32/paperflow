@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Upload, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils/cn'
+import { takeHandoff } from '@/lib/handoff'
 
 export interface FileDropzoneProps {
   accept?: string
@@ -33,9 +34,19 @@ export function FileDropzone({
     onFiles(multiple ? files : [files[0]])
   }
 
+  // Pick up a file sent here from another tool ("Continue with…", global drop, share).
+  const onFilesRef = React.useRef(onFiles)
+  onFilesRef.current = onFiles
+  React.useEffect(() => {
+    if (disabled || typeof window === 'undefined') return
+    const files = takeHandoff(window.location.pathname, accept, multiple)
+    if (files) onFilesRef.current(files)
+  }, [accept, multiple, disabled])
+
   return (
     <div
       role="button"
+      data-pf-dropzone=""
       tabIndex={disabled ? -1 : 0}
       aria-label={title}
       onClick={() => !disabled && inputRef.current?.click()}

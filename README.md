@@ -39,6 +39,11 @@ Most online PDF tools force you to upload sensitive contracts, invoices, bank st
 | **Extract Images & Media** | `/media` | Extract all embedded photos & charts in original quality, 1-click ZIP export, format conversion, lightbox viewer, and in-place remove/replace images in PDF |
 | **Merge PDF** | `/merge` | Combine multiple PDFs in any page order with drag-and-drop sorting |
 | **Split & Extract** | `/split` | Split by custom ranges (`1-3, 4-6`), every N pages, individual pages (ZIP), or extract `odd` / `even` / `last` pages |
+| **Organize Pages** | `/organize` | Drag-and-drop thumbnail grid: reorder, multi-select, rotate, delete, duplicate, insert blank pages, combine several files, undo/redo |
+| **Fill PDF Forms** | `/forms` | Type into AcroForm fields directly on the page (text, checkbox, radio, dropdown), save/load answers as JSON, flatten |
+| **Bookmarks & TOC** | `/bookmarks` | Edit nested PDF bookmarks or auto-generate them from headings (or one per page) |
+| **Workflows** | `/workflows` | Chain steps (page numbers, watermark, keep/remove pages, compress, metadata, password…) into saveable recipes; run on one merged file or each file separately (ZIP) |
+| **Camera Scanner** | `/scan` | Camera or photo upload → automatic page-edge detection, perspective correction, clean/B&W filters → multi-page PDF |
 | **Signature Studio** | `/sign` | Draw handwritten signatures or upload photos with automatic pixel background removal, feathering, before/after slider, and reusable IndexedDB presets |
 | **Convert Studio** | `/convert` | Images (JPG/PNG/WebP) ↔ PDF, Markdown/DOCX/HTML/Text → PDF, and PDF → Plain Text |
 | **OCR & Searchable PDF** | `/ocr` | Local Tesseract.js OCR (English, Bangla `ben`, Hindi, Arabic, and 6+ more languages) with TXT/JSON export and invisible-text searchable PDFs |
@@ -72,6 +77,12 @@ Most online PDF tools force you to upload sensitive contracts, invoices, bank st
 ### Compression Studio (`/compress`) & PDF Media Extractor (`/media`)
 - **Compression Studio**: Logarithmic **Target File Size Slider** adaptive to your PDF's size, live estimated output bar, on-demand **Page 1 Before/After Visual Quality Preview**, and **Batch PDF Compression** with ZIP export.
 - **PDF Media Extractor**: Extracts untouched original JPEGs (`/DCTDecode`) and decodes PNG/Flate graphics at native resolution, with 1-click **ZIP download**, format conversion (`Original`, `PNG`, `JPG`, `WebP`), smooth **Card Size Slider**, fullscreen Lightbox, and **in-place Remove / Replace images** inside the PDF.
+
+### Moving between tools & installing the app
+
+- **Continue with…**: After any tool saves a PDF, a card offers Compress, Protect, Sign, Organize and more; the file opens in the next tool without re-uploading.
+- **Drop anywhere**: Drop files on any page without its own drop area and pick a tool suggested for that file type.
+- **Installable & offline (PWA)**: Install from the header button. The app shell is precached by a service worker generated at build time (`scripts/build-sw.mjs`), so it works offline. On Android, **Share → PaperFlow** sends files into the app; on desktop Chrome, PDFs can be opened with PaperFlow from the OS.
 
 ---
 

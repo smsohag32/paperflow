@@ -16,7 +16,7 @@
       "priority": 1.0
     },
     "/tools": {
-      "title": "All PDF Tools — 18 Free Online PDF Tools | PaperFlow",
+      "title": "All PDF Tools — 23 Free Online PDF Tools | PaperFlow",
       "description": "Browse every free PDF tool in one place: merge, split, compress, edit, sign, convert, OCR, translate, protect and compare PDFs. Runs in your browser, no upload.",
       "keywords": "all pdf tools, pdf tools online free, pdf toolkit, pdf utilities, free pdf software, edit pdf online, pdf converter free, pdf tools without upload",
       "h1": "All PDF Tools",
@@ -38,6 +38,46 @@
       "h1": "Split & Extract PDF",
       "tool": "split",
       "priority": 0.9
+    },
+    "/organize": {
+      "title": "Organize PDF Pages Free — Reorder, Rotate & Delete Pages | PaperFlow",
+      "description": "Rearrange PDF pages by drag and drop, rotate, delete, duplicate or insert blank pages, and combine pages from several files. Free and private: nothing is uploaded.",
+      "keywords": "organize pdf, reorder pdf pages, rearrange pdf pages, rotate pdf pages, delete pages from pdf, remove pages from pdf, insert blank page pdf, sort pdf pages",
+      "h1": "Organize PDF Pages",
+      "tool": "organize",
+      "priority": 0.9
+    },
+    "/forms": {
+      "title": "Fill PDF Forms Online Free — Fillable PDF Filler | PaperFlow",
+      "description": "Fill in fillable PDF forms in your browser: text boxes, checkboxes, radio buttons and dropdowns. Save your answers, reuse them, and flatten the form. No upload.",
+      "keywords": "fill pdf form, fillable pdf, pdf form filler, fill out pdf online, complete pdf form, flatten pdf form, type on pdf form, free pdf form filler",
+      "h1": "Fill PDF Forms",
+      "tool": "forms",
+      "priority": 0.9
+    },
+    "/scan": {
+      "title": "Scan to PDF with Your Camera — Free Document Scanner | PaperFlow",
+      "description": "Turn phone or webcam photos of documents into a clean multi-page PDF. Automatic edge detection, perspective correction and black & white filters, all on your device.",
+      "keywords": "scan to pdf, document scanner online, camera scanner, photo to pdf, scan document with phone, receipt scanner, image to pdf scanner, free online scanner",
+      "h1": "Camera Scanner",
+      "tool": "scan",
+      "priority": 0.9
+    },
+    "/workflows": {
+      "title": "PDF Workflows — Automate PDF Tasks in One Click | PaperFlow",
+      "description": "Chain PDF actions like page numbers, watermark, compress and password protection, save them as recipes, and run them on many files at once. Free, private, no upload.",
+      "keywords": "pdf workflow, automate pdf, batch pdf processing, add page numbers to pdf, watermark pdf, compress and protect pdf, bulk pdf tool, pdf automation",
+      "h1": "PDF Workflows",
+      "tool": "workflows",
+      "priority": 0.8
+    },
+    "/bookmarks": {
+      "title": "Add Bookmarks to PDF Free — Edit PDF Outline & TOC | PaperFlow",
+      "description": "Add, edit and nest PDF bookmarks, or generate a table of contents automatically from headings. Great for theses, reports and e-books. Free, no upload.",
+      "keywords": "add bookmarks to pdf, pdf bookmark editor, edit pdf outline, pdf table of contents, create pdf bookmarks, pdf toc generator, pdf chapters",
+      "h1": "Bookmarks & Table of Contents",
+      "tool": "bookmarks",
+      "priority": 0.8
     },
     "/compress": {
       "title": "Compress PDF Online Free — Reduce PDF Size | PaperFlow",

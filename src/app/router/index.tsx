@@ -27,6 +27,11 @@ const LatexRoute = React.lazy(() => import('@/routes/LatexRoute'))
 const CompareRoute = React.lazy(() => import('@/routes/CompareRoute'))
 const TemplatesRoute = React.lazy(() => import('@/routes/TemplatesRoute'))
 const MediaRoute = React.lazy(() => import('@/routes/MediaRoute'))
+const OrganizeRoute = React.lazy(() => import('@/routes/OrganizeRoute'))
+const FormsRoute = React.lazy(() => import('@/routes/FormsRoute'))
+const BookmarksRoute = React.lazy(() => import('@/routes/BookmarksRoute'))
+const ScanRoute = React.lazy(() => import('@/routes/ScanRoute'))
+const WorkflowsRoute = React.lazy(() => import('@/routes/WorkflowsRoute'))
 const SettingsRoute = React.lazy(() => import('@/routes/SettingsRoute'))
 const PrivacyRoute = React.lazy(() => import('@/routes/PrivacyRoute'))
 
@@ -91,6 +96,11 @@ export const router = createBrowserRouter([
       { path: 'compare', element: wrap(CompareRoute) },
       { path: 'templates', element: wrap(TemplatesRoute) },
       { path: 'media', element: wrap(MediaRoute) },
+      { path: 'organize', element: wrap(OrganizeRoute) },
+      { path: 'forms', element: wrap(FormsRoute) },
+      { path: 'bookmarks', element: wrap(BookmarksRoute) },
+      { path: 'scan', element: wrap(ScanRoute) },
+      { path: 'workflows', element: wrap(WorkflowsRoute) },
       { path: 'settings', element: wrap(SettingsRoute) },
       { path: 'privacy', element: wrap(PrivacyRoute) },
       { path: '*', element: <Navigate to="/" replace /> },

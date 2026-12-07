@@ -95,6 +95,49 @@ export async function deletePages(data: Blob | ArrayBuffer | Uint8Array, remove:
   return extractPages(doc, keep.length === total ? doc.getPageIndices() : keep)
 }
 
+export interface AssembledPage {
+  /** Index into `sources`, or null for an inserted blank page. */
+  source: number | null
+  /** Zero-based page in that source (ignored for blanks). */
+  page: number
+  /** Extra clockwise rotation in degrees (multiple of 90). */
+  rotation: number
+}
+
+/**
+ * Build a new PDF from pages of one or more sources, in any order, with
+ * duplicates, rotations and blank pages. Blank pages copy the size of the
+ * page before them (A4 if first).
+ */
+export async function assemblePages(
+  sources: (Blob | ArrayBuffer | Uint8Array)[],
+  pages: AssembledPage[],
+  opts: { onProgress?: (p: number) => void } = {},
+): Promise<Uint8Array> {
+  if (pages.length === 0) throw new Error('Add at least one page.')
+  const { PDFDocument } = await loadPdfLib()
+  const out = await PDFDocument.create()
+  const docs = await Promise.all(sources.map((s) => loadPdfDoc(s)))
+  // Copy each source's needed pages once, then reuse copies for duplicates via re-copy.
+  let lastSize: [number, number] = [595.28, 841.89]
+  for (let i = 0; i < pages.length; i++) {
+    const it = pages[i]
+    if (it.source === null) {
+      out.addPage(lastSize)
+    } else {
+      const [copied] = await out.copyPages(docs[it.source], [it.page])
+      if (it.rotation) copied.setRotation(degrees((((copied.getRotation().angle + it.rotation) % 360) + 360) % 360))
+      out.addPage(copied)
+      const { width, height } = copied.getSize()
+      lastSize = [width, height]
+    }
+    opts.onProgress?.((i + 1) / pages.length)
+  }
+  if (docs[0]) copyInfo(docs[0], out)
+  out.setCreator('PaperFlow AI')
+  return savePdf(out)
+}
+
 export async function getPageCount(data: Blob | ArrayBuffer | Uint8Array, password?: string) {
   const doc = await loadPdfDoc(data, { password })
   return doc.getPageCount()
